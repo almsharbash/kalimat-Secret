@@ -55,9 +55,9 @@ private fun SirrApp(store: VaultStore) {
                     val idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
                     if (idx >= 0 && c.moveToFirst()) c.getString(idx) else "private_file"
                 } ?: "private_file"
-                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                    ?: error("تعذر قراءة الملف")
-                store.importFile(name, bytes, sessionPassword!!.copyOf())
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    store.importFile(name, input, sessionPassword!!.copyOf())
+                } ?: error("تعذر قراءة الملف")
                 message = "تم استيراد الملف وتشفيره"
                 refresh++
             } catch (e: Exception) { message = "تعذر الاستيراد: ${e.message}" }
@@ -144,9 +144,16 @@ private fun SirrApp(store: VaultStore) {
                                     onDelete = { store.remove(file); refresh++ },
                                     onExport = {
                                         try {
-                                            val bytes = store.exportBytes(file, sessionPassword!!.copyOf())
-                                            val out = File(context.cacheDir, store.displayName(file))
-                                            out.writeBytes(bytes)
+                                            val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
+                                            val cutoff = System.currentTimeMillis() - 24L * 60L * 60L * 1000L
+                                            exportDir.listFiles()?.forEach { cached ->
+                                                if (cached.isFile && cached.lastModified() < cutoff) cached.delete()
+                                            }
+                                            val out = File(
+                                                exportDir,
+                                                "${System.currentTimeMillis()}_${store.displayName(file)}"
+                                            )
+                                            store.exportToFile(file, out, sessionPassword!!.copyOf())
                                             val uri = androidx.core.content.FileProvider.getUriForFile(
                                                 context, context.packageName + ".provider", out
                                             )
