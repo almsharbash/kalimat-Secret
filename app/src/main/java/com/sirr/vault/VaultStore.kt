@@ -76,10 +76,15 @@ class VaultStore(context: Context) {
         ?.filter { it.isFile && it.name.endsWith(".svault") }
         ?.sortedByDescending { it.lastModified() } ?: emptyList()
 
-    fun remove(file: File) {
-        if (file.parentFile?.canonicalFile == root.canonicalFile) {
-            file.delete()
+    fun remove(file: File): Boolean {
+        // Resolve the complete target path so a symlink cannot pass a
+        // parent-only check and point outside the private vault directory.
+        val canonicalRoot = root.canonicalFile
+        val canonicalTarget = file.canonicalFile
+        if (canonicalTarget.parentFile != canonicalRoot || !canonicalTarget.isFile) {
+            return false
         }
+        return canonicalTarget.delete()
     }
 
     /** Writes authenticated plaintext to a caller-owned temporary export file. */
