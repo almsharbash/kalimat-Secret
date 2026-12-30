@@ -13,7 +13,7 @@ class VaultStore(context: Context) {
     fun hasPassword(): Boolean = marker.isFile && marker.length() > 0L
 
     fun setPassword(password: CharArray) {
-        val temp = File(root, ".password-check-\${UUID.randomUUID()}.tmp")
+        val temp = File(root, ".password-check-" + UUID.randomUUID().toString() + ".tmp")
         try {
             require(password.size >= 6) { "استخدم 6 أحرف أو أرقام على الأقل" }
             check(!marker.exists()) { "إعداد كلمة المرور موجود بالفعل" }
@@ -51,9 +51,9 @@ class VaultStore(context: Context) {
     fun importFile(displayName: String, input: InputStream, password: CharArray): String {
         val safe = displayName.replace(Regex("[^\\p{L}\\p{N}._-]"), "_").take(80)
             .ifBlank { "private_file" }
-        val id = "\${UUID.randomUUID()}_\${safe}.svault"
+        val id = UUID.randomUUID().toString() + "_" + safe + ".svault"
         val target = File(root, id)
-        val temp = File(root, "$id.tmp")
+        val temp = File(root, id + ".tmp")
         try {
             VaultCrypto.saveEncrypted(input, temp, password)
             check(temp.renameTo(target)) { "تعذر تثبيت الملف المشفر داخل الخزنة" }
