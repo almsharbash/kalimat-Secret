@@ -37,7 +37,7 @@ class TapGateActivity : ComponentActivity() {
 
         val initialTap = intent.getBooleanExtra(EXTRA_INITIAL_TAP, false)
         taps = if (initialTap) 1 else 0
-        lastTapAt = SystemClock.elapsedRealtime()
+        lastTapAt = 0L
 
         val touchSurface = View(this).apply {
             setBackgroundColor(Color.TRANSPARENT)
@@ -55,7 +55,7 @@ class TapGateActivity : ComponentActivity() {
         val ay = anchorY
         val movedTooFar = ax != null && ay != null &&
             kotlin.math.hypot((x - ax).toDouble(), (y - ay).toDouble()) > touchRadiusPx()
-        if (now - lastTapAt > TAP_GAP_MS || movedTooFar) {
+        if ((lastTapAt != 0L && now - lastTapAt > TAP_GAP_MS) || movedTooFar) {
             taps = 1
             anchorX = x
             anchorY = y
