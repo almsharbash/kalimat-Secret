@@ -13,7 +13,7 @@ class VaultStore(context: Context) {
     fun hasPassword(): Boolean = marker.isFile && marker.length() > 0L
 
     fun setPassword(password: CharArray) {
-        val temp = File(root, ".password-check-${UUID.randomUUID()}.tmp")
+        val temp = File(root, ".password-check-\${UUID.randomUUID()}.tmp")
         try {
             require(password.size >= 6) { "استخدم 6 أحرف أو أرقام على الأقل" }
             check(!marker.exists()) { "إعداد كلمة المرور موجود بالفعل" }
@@ -29,7 +29,7 @@ class VaultStore(context: Context) {
             check(temp.renameTo(marker)) { "تعذر حفظ إعداد كلمة المرور" }
         } finally {
             temp.delete()
-            password.fill('\\u0000')
+            password.fill('\u0000')
         }
     }
 
@@ -44,14 +44,14 @@ class VaultStore(context: Context) {
     } catch (_: Exception) {
         false
     } finally {
-        password.fill('\\u0000')
+        password.fill('\u0000')
     }
 
     /** Streams the selected document directly into encrypted vault storage. */
     fun importFile(displayName: String, input: InputStream, password: CharArray): String {
-        val safe = displayName.replace(Regex("[^\\\\p{L}\\\\p{N}._-]"), "_").take(80)
+        val safe = displayName.replace(Regex("[^\\p{L}\\p{N}._-]"), "_").take(80)
             .ifBlank { "private_file" }
-        val id = "${UUID.randomUUID()}_${safe}.svault"
+        val id = "\${UUID.randomUUID()}_\${safe}.svault"
         val target = File(root, id)
         val temp = File(root, "$id.tmp")
         try {
@@ -63,7 +63,7 @@ class VaultStore(context: Context) {
             target.delete()
             throw e
         } finally {
-            password.fill('\\u0000')
+            password.fill('\u0000')
         }
     }
 
@@ -86,7 +86,7 @@ class VaultStore(context: Context) {
             target.parentFile?.mkdirs()
             VaultCrypto.decryptToFile(file, target, password)
         } finally {
-            password.fill('\\u0000')
+            password.fill('\u0000')
         }
     }
 
