@@ -23,6 +23,38 @@ class VaultCryptoTest {
     }
 
     @Test
+    fun smallPayloadOperationsClearPasswordBuffers() {
+        val encryptionPassword = "buffer-password".toCharArray()
+        val encrypted = VaultCrypto.encrypt(
+            "short secret".toByteArray(),
+            encryptionPassword
+        )
+        assertTrue("Encryption password buffer must be cleared", encryptionPassword.all { it == '\u0000' })
+
+        val decryptionPassword = "buffer-password".toCharArray()
+        val decrypted = VaultCrypto.decrypt(encrypted, decryptionPassword)
+        assertArrayEquals("short secret".toByteArray(), decrypted)
+        assertTrue("Decryption password buffer must be cleared", decryptionPassword.all { it == '\u0000' })
+
+        decrypted.fill(0)
+        encrypted.fill(0)
+    }
+
+    @Test
+    fun invalidPayloadStillClearsPasswordBuffer() {
+        val password = "invalid-payload".toCharArray()
+        var rejected = false
+        try {
+            VaultCrypto.decrypt(byteArrayOf(1, 2, 3), password)
+        } catch (_: Exception) {
+            rejected = true
+        }
+
+        assertTrue("Malformed payload must be rejected", rejected)
+        assertTrue("Password buffer must be cleared on failure", password.all { it == '\u0000' })
+    }
+
+    @Test
     fun wrongPasswordIsRejected() {
         val encrypted = VaultCrypto.encrypt(
             "authenticated content".toByteArray(),
