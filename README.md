@@ -47,3 +47,12 @@ Cloud sync, remote backup, accounts, and server integration are intentionally ou
 ## Lock and hide after a storage session
 
 Use **إخفاء الخزنة وتسجيل الخروج** when finished. The app clears its in-memory session password, disables the normal launcher alias, and closes the visible vault activity. The transparent widget remains the intended entry route. After seven taps, the password screen appears; after unlocking, **Restore Sirr icon** can re-enable the launcher icon. The hide action does not delete vault contents.
+
+
+## Launcher hiding verification
+
+The launcher-hiding workflow now runs the crypto unit tests and an Android emulator instrumentation test before building and uploading the APK. The instrumentation test checks the launcher-visible activity list after hiding and restoring the launcher alias. This is a regression check; final confirmation is still required on a physical Samsung device.
+
+The app manifest removes the AndroidX Core dynamic-receiver permission request because this app does not use the corresponding ContextCompat dynamic receiver API. CI checks the built APK permission table and fails if any permission request remains.
+
+A stable update signature is not configured by default. Do not uninstall an existing installation or replace it with this APK until signing compatibility and a safe copy of vault data are confirmed.
