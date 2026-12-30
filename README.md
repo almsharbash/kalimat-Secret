@@ -30,7 +30,7 @@ The GitHub Actions workflow in `.github/workflows/android.yml` is intended to bu
 
 After the first setup and password creation, add the **transparent widget** from the Android home-screen widget picker before hiding the Sirr launcher icon. Its default minimum footprint is 1×1 cells; the launcher may allow resizing it larger (for example 2×2).
 
-The widget's first tap opens a fully transparent touch surface and counts as the first tap. Six more quick taps on that surface complete the seven-tap sequence and open Sirr's password screen. A gap longer than 1.5 seconds restarts the count. Press Back to cancel the transparent surface.
+The widget's first tap opens a fully transparent touch surface and counts as the first tap. Six more quick taps in the same small touch area (within about 48 dp) complete the seven-tap sequence and open Sirr's password screen. A gap longer than 1.5 seconds or tapping outside that area restarts the count. Press Back to cancel the transparent surface.
 
 Only after confirming the widget works should the user hide the Sirr launcher icon. To restore the icon, invoke the widget, complete the seven taps, unlock Sirr, and choose **Restore Sirr icon**. Removing the widget does not delete vault files, but the launcher icon may need to be restored through Android's app settings or by reinstalling/enabling the launcher component; therefore keep the widget in place.
 
@@ -42,3 +42,8 @@ Android launchers vary: widget sizing, placement, and visibility may differ. Thi
 The unlocked vault screen provides **Hide vault and log out**. Activating it clears the in-memory session password, returns the UI to the locked state, and disables the normal launcher alias. The transparent home-screen widget remains the intended entry route. Users should add and test the widget before hiding the launcher icon.
 
 Cloud sync, remote backup, accounts, and server integration are intentionally out of scope for this phase. The current release remains local/offline-first. A later, separately planned phase may add cloud connectivity after storage, encryption, recovery, and local behavior are validated; no paid service or cloud provider is to be activated without the user's explicit approval.
+
+
+## Lock and hide after a storage session
+
+Use **إخفاء الخزنة وتسجيل الخروج** when finished. The app clears its in-memory session password, disables the normal launcher alias, and closes the visible vault activity. The transparent widget remains the intended entry route. After seven taps, the password screen appears; after unlocking, **Restore Sirr icon** can re-enable the launcher icon. The hide action does not delete vault contents.
