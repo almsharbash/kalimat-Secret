@@ -35,3 +35,10 @@ The widget's first tap opens a fully transparent touch surface and counts as the
 Only after confirming the widget works should the user hide the Sirr launcher icon. To restore the icon, invoke the widget, complete the seven taps, unlock Sirr, and choose **Restore Sirr icon**. Removing the widget does not delete vault files, but the launcher icon may need to be restored through Android's app settings or by reinstalling/enabling the launcher component; therefore keep the widget in place.
 
 Android launchers vary: widget sizing, placement, and visibility may differ. This hides the launcher icon only; Sirr may remain visible in Android Settings, app management, and widget/share pickers. The transparent widget does not create a truly empty launcher area and its touch surface temporarily intercepts screen taps while the seven-tap gate is active.
+
+
+## Session exit and future cloud phase
+
+The unlocked vault screen provides **Hide vault and log out**. Activating it clears the in-memory session password, returns the UI to the locked state, and disables the normal launcher alias. The transparent home-screen widget remains the intended entry route. Users should add and test the widget before hiding the launcher icon.
+
+Cloud sync, remote backup, accounts, and server integration are intentionally out of scope for this phase. The current release remains local/offline-first. A later, separately planned phase may add cloud connectivity after storage, encryption, recovery, and local behavior are validated; no paid service or cloud provider is to be activated without the user's explicit approval.
