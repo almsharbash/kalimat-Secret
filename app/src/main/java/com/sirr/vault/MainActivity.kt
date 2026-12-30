@@ -166,6 +166,7 @@ private fun SirrApp(store: VaultStore) {
                             )
                             launcherVisible = false
                             message = "تم إخفاء Sirr وتسجيل الخروج. للاستدعاء استخدم الأداة الشفافة وانقر سبع مرات."
+                            (context as? ComponentActivity)?.finish()
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
