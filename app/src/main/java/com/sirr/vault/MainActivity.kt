@@ -1,11 +1,13 @@
 package com.sirr.vault
 
+import android.appwidget.AppWidgetManager
 import android.content.Intent
 import android.content.Context
 import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -21,12 +23,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import java.io.File
 import java.util.UUID
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         cleanupOldExports(this)
         val store = VaultStore(this)
         setContent { SirrApp(store) }
@@ -36,27 +41,55 @@ class MainActivity : ComponentActivity() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SirrApp(store: VaultStore) {
-    var password by remember { mutableStateOf("") }
-    var sessionPassword by remember { mutableStateOf<CharArray?>(null) }
+    val passwordState = remember { mutableStateOf("") }
+    var password by passwordState
+    val sessionPasswordState = remember { mutableStateOf<CharArray?>(null) }
+    var sessionPassword by sessionPasswordState
     var message by remember { mutableStateOf("") }
     var refresh by remember { mutableIntStateOf(0) }
+    var pickerOpen by remember { mutableStateOf(false) }
+    val pickerOpenState = rememberUpdatedState(pickerOpen)
     val context = androidx.compose.ui.platform.LocalContext.current
+    val activity = context as ComponentActivity
     val launcherComponent = remember(context) {
         ComponentName(context.packageName, "${context.packageName}.LauncherAlias")
     }
+
+    fun lockSession() {
+        sessionPasswordState.value?.fill('\\u0000')
+        sessionPasswordState.value = null
+        passwordState.value = ""
+    }
+
+    // Read the latest picker state and clear the actual state holders on backgrounding.
+    // The system document picker is the only external activity allowed to keep this session open.
+    DisposableEffect(activity) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP && !pickerOpenState.value) {
+                lockSession()
+            }
+        }
+        activity.lifecycle.addObserver(observer)
+        onDispose { activity.lifecycle.removeObserver(observer) }
+    }
+
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri != null && sessionPassword != null) {
+        pickerOpen = false
+        val activePassword = sessionPasswordState.value
+        if (uri != null && activePassword != null) {
             try {
                 val name = context.contentResolver.query(uri, null, null, null, null)?.use { c ->
                     val idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
                     if (idx >= 0 && c.moveToFirst()) c.getString(idx) else "private_file"
                 } ?: "private_file"
                 context.contentResolver.openInputStream(uri)?.use { input ->
-                    store.importFile(name, input, sessionPassword!!.copyOf())
+                    store.importFile(name, input, activePassword.copyOf())
                 } ?: error("تعذر قراءة الملف")
                 message = "تم استيراد الملف وتشفيره"
                 refresh++
-            } catch (e: Exception) { message = "تعذر الاستيراد: ${e.message}" }
+            } catch (e: Exception) {
+                message = "تعذر الاستيراد: ${e.message}"
+            }
         }
     }
 
@@ -94,7 +127,7 @@ private fun SirrApp(store: VaultStore) {
                                         sessionPassword = chars
                                         message = "تم فتح الخزنة"
                                     } else {
-                                        chars.fill('\u0000')
+                                        chars.fill('\\u0000')
                                         message = "كلمة المرور غير صحيحة"
                                     }
                                 } else {
@@ -103,7 +136,7 @@ private fun SirrApp(store: VaultStore) {
                                     message = "تم إنشاء الخزنة"
                                 }
                             } catch (e: Exception) {
-                                chars.fill('\u0000')
+                                chars.fill('\\u0000')
                                 message = e.message ?: "تعذر إنشاء كلمة المرور"
                             } finally {
                                 password = ""
@@ -119,7 +152,15 @@ private fun SirrApp(store: VaultStore) {
                         style = MaterialTheme.typography.bodySmall
                     )
                     Button(
-                        onClick = { picker.launch(arrayOf("*/*")) },
+                        onClick = {
+                            pickerOpen = true
+                            try {
+                                picker.launch(arrayOf("*/*"))
+                            } catch (e: Exception) {
+                                pickerOpen = false
+                                message = "تعذر فتح منتقي الملفات: ${e.message}"
+                            }
+                        },
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(Icons.Default.Add, null)
@@ -153,7 +194,7 @@ private fun SirrApp(store: VaultStore) {
                                                 exportDir,
                                                 "${UUID.randomUUID()}_${store.displayName(file)}"
                                             )
-                                            store.exportToFile(file, out, sessionPassword!!.copyOf())
+                                            store.exportToFile(file, out, sessionPasswordState.value!!.copyOf())
                                             val uri = androidx.core.content.FileProvider.getUriForFile(
                                                 context, context.packageName + ".provider", out
                                             )
@@ -162,7 +203,9 @@ private fun SirrApp(store: VaultStore) {
                                                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                             }
                                             context.startActivity(Intent.createChooser(intent, "فتح الملف"))
-                                        } catch (e: Exception) { message = "تعذر فتح الملف: ${e.message}" }
+                                        } catch (e: Exception) {
+                                            message = "تعذر فتح الملف: ${e.message}"
+                                        }
                                     }
                                 )
                             }
@@ -170,31 +213,20 @@ private fun SirrApp(store: VaultStore) {
                     }
                     OutlinedButton(
                         onClick = {
-                            // Clear the in-memory session before concealing the launcher entry.
-                            sessionPassword?.fill('\u0000')
-                            sessionPassword = null
-                            password = ""
-                            // Disable only the launcher alias. Keep the application,
-                            // widget receiver and transparent gate enabled for widget access.
-                            val packageManager = context.packageManager
-                            // Use the normal DISABLED override and allow Android to
-                            // restart the process and notify the launcher. DONT_KILL_APP
-                            // can leave launcher state stale on some OEM launchers.
-                            packageManager.setComponentEnabledSetting(
-                                launcherComponent,
-                                PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                                0
-                            )
-                            val launcherState =
-                                packageManager.getComponentEnabledSetting(launcherComponent)
-                            val disabled = launcherState ==
-                                PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-                            message = if (disabled) {
-                                "تم قفل الخزنة وطلب تعطيل أيقونة المشغّل."
+                            val widgetIds = AppWidgetManager.getInstance(context)
+                                .getAppWidgetIds(SecretWidgetProvider.component(context))
+                            if (widgetIds.isEmpty()) {
+                                message = "أضف أداة «مساحة شفافة» إلى الشاشة الرئيسية أولاً"
                             } else {
-                                "لم يؤكد النظام تعطيل أيقونة المشغّل."
+                                lockSession()
+                                File(context.cacheDir, "exports").listFiles()?.forEach { it.delete() }
+                                context.packageManager.setComponentEnabledSetting(
+                                    launcherComponent,
+                                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                                    PackageManager.DONT_KILL_APP
+                                )
+                                activity.finishAndRemoveTask()
                             }
-                            (context as? ComponentActivity)?.finishAndRemoveTask()
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -202,8 +234,19 @@ private fun SirrApp(store: VaultStore) {
                         Spacer(Modifier.width(8.dp))
                         Text("إخفاء الخزنة وتسجيل الخروج")
                     }
+                    TextButton(
+                        onClick = {
+                            context.packageManager.setComponentEnabledSetting(
+                                launcherComponent,
+                                PackageManager.COMPONENT_ENABLED_STATE_DEFAULT,
+                                PackageManager.DONT_KILL_APP
+                            )
+                            message = "تمت استعادة أيقونة «الأدوات»"
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("استعادة أيقونة التطبيق") }
                     OutlinedButton(
-                        onClick = { sessionPassword?.fill('\u0000'); sessionPassword = null },
+                        onClick = { lockSession() },
                         modifier = Modifier.fillMaxWidth()
                     ) { Icon(Icons.Default.Lock, null); Spacer(Modifier.width(8.dp)); Text("قفل الخزنة") }
                 }
@@ -229,10 +272,9 @@ private fun VaultFileRow(file: File, name: String, onDelete: () -> Unit, onExpor
     HorizontalDivider()
 }
 
-
 /**
  * Plaintext exports are temporary files needed by external viewer apps.
- * Keep recent files available, and remove stale exports after 24 hours.
+ * Keep recent files available, and remove stale files after 24 hours.
  */
 private fun cleanupOldExports(context: Context) {
     val exportDir = File(context.cacheDir, "exports")
@@ -244,9 +286,6 @@ private fun cleanupOldExports(context: Context) {
             cached.name.startsWith(".") &&
             cached.name.contains(".decrypt-") &&
             cached.name.endsWith(".tmp")
-
-        // Staging files are never shared with other apps. If the process was
-        // interrupted during decryption, remove the leftover plaintext on startup.
         if (abandonedDecryptStaging || (cached.isFile && cached.lastModified() < cutoff)) {
             cached.delete()
         }
