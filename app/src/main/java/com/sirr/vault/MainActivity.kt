@@ -177,28 +177,22 @@ private fun SirrApp(store: VaultStore) {
                             // Disable only the launcher alias. Keep the application,
                             // widget receiver and transparent gate enabled for widget access.
                             val packageManager = context.packageManager
+                            // Use the normal DISABLED override and allow Android to
+                            // restart the process and notify the launcher. DONT_KILL_APP
+                            // can leave launcher state stale on some OEM launchers.
                             packageManager.setComponentEnabledSetting(
                                 launcherComponent,
-                                PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER,
-                                PackageManager.DONT_KILL_APP
+                                PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                                0
                             )
                             val launcherState =
                                 packageManager.getComponentEnabledSetting(launcherComponent)
-                            val launcherIntent = Intent(Intent.ACTION_MAIN).apply {
-                                addCategory(Intent.CATEGORY_LAUNCHER)
-                                setPackage(context.packageName)
-                            }
-                            val remainingLauncherEntries =
-                                packageManager.queryIntentActivities(launcherIntent, 0)
-                            val hidden = launcherState ==
-                                PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER &&
-                                remainingLauncherEntries.none {
-                                    it.activityInfo.name == launcherComponent.className
-                                }
-                            message = if (hidden) {
-                                "تم قفل الخزنة وتعطيل مدخل الأيقونة من قائمة التشغيل."
+                            val disabled = launcherState ==
+                                PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+                            message = if (disabled) {
+                                "تم قفل الخزنة وطلب تعطيل أيقونة المشغّل."
                             } else {
-                                "تعذر تأكيد إزالة مدخل الأيقونة؛ بقي مدخل تشغيل مسجل."
+                                "لم يؤكد النظام تعطيل أيقونة المشغّل."
                             }
                             (context as? ComponentActivity)?.finishAndRemoveTask()
                         },
