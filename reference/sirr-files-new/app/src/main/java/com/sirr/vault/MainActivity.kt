@@ -1,0 +1,343 @@
+package com.sirr.vault
+
+import android.content.Intent
+import android.content.Context
+import android.content.ComponentName
+import android.content.pm.PackageManager
+import android.appwidget.AppWidgetManager
+import android.view.WindowManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import android.net.Uri
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.UUID
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // No screenshots and no vault preview in Recents.
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        cleanupOldExports(this)
+        val store = VaultStore(this)
+        setContent { SirrApp(store) }
+    }
+}
+
+private val CATEGORIES = listOf(
+    "الكل" to emptySet<String>(),
+    "الصور" to setOf("jpg", "jpeg", "png", "gif", "webp", "heic"),
+    "الفيديو" to setOf("mp4", "mkv", "mov", "3gp", "webm"),
+    "الصوت" to setOf("mp3", "m4a", "wav", "ogg", "opus", "aac"),
+    "المستندات" to setOf("pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv"),
+    "المضغوطة" to setOf("zip", "rar", "7z", "tar", "gz"),
+    "APK" to setOf("apk")
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SirrApp(store: VaultStore) {
+    var password by remember { mutableStateOf("") }
+    var sessionPassword by remember { mutableStateOf<CharArray?>(null) }
+    var message by remember { mutableStateOf("") }
+    var refresh by remember { mutableIntStateOf(0) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val launcherComponent = remember(context) {
+        ComponentName(context.packageName, "com.sirr.vault.LauncherAlias")
+    }
+    var tab by remember { mutableIntStateOf(0) }
+    var query by remember { mutableStateOf("") }
+    var sort by remember { mutableIntStateOf(0) }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val guard = remember { context.getSharedPreferences("guard", Context.MODE_PRIVATE) }
+    var pickerOpen by remember { mutableStateOf(false) }
+
+    fun lock() {
+        sessionPassword?.fill('\u0000')
+        sessionPassword = null
+        password = ""
+    }
+
+    // Lock whenever the vault leaves the screen, except while the system file picker is open.
+    DisposableEffect(context) {
+        val lifecycle = (context as ComponentActivity).lifecycle
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP && !pickerOpen) lock()
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
+        pickerOpen = false
+        val key = sessionPassword?.copyOf()
+        if (uris.isNotEmpty() && key != null) {
+            busy = true
+            scope.launch {
+                val done = withContext(Dispatchers.IO) {
+                    uris.count { uri ->
+                        runCatching {
+                            val name = context.contentResolver.query(uri, null, null, null, null)?.use { c ->
+                                val i = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                                if (i >= 0 && c.moveToFirst()) c.getString(i) else null
+                            } ?: "private_file"
+                            context.contentResolver.openInputStream(uri)!!.use {
+                                store.importFile(name, it, key.copyOf())
+                            }
+                        }.isSuccess
+                    }
+                }
+                key.fill('\u0000')
+                message = "تم استيراد $done من ${uris.size}"
+                busy = false
+                refresh++
+            }
+        }
+    }
+
+    MaterialTheme(colorScheme = darkColorScheme(
+        primary = androidx.compose.ui.graphics.Color(0xFF4D9DFF),
+        background = androidx.compose.ui.graphics.Color(0xFF071426),
+        surface = androidx.compose.ui.graphics.Color(0xFF10243D)
+    )) {
+        Scaffold(topBar = {
+            CenterAlignedTopAppBar(title = { Text("الأدوات") })
+        }) { padding ->
+            Column(
+                Modifier.fillMaxSize().padding(padding).padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                if (sessionPassword == null) {
+                    Icon(Icons.Default.Lock, null, Modifier.size(52.dp).align(Alignment.CenterHorizontally))
+                    Text(
+                        if (store.hasPassword()) "أدخل كلمة المرور لفتح الخزنة" else "أنشئ كلمة مرور الخزنة",
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                    OutlinedTextField(
+                        value = password, onValueChange = { password = it },
+                        label = { Text("كلمة المرور") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    Button(
+                        onClick = unlock@{
+                            val wait = (guard.getLong("until", 0) - System.currentTimeMillis()) / 1000
+                            if (wait > 0) { message = "انتظر $wait ثانية"; return@unlock }
+                            if (!store.hasPassword() && password.length < 8) {
+                                message = "الرمز أو كلمة السر 8 خانات على الأقل"
+                                return@unlock
+                            }
+                            val chars = password.toCharArray()
+                            try {
+                                if (store.hasPassword()) {
+                                    if (store.verifyPassword(chars.copyOf())) {
+                                        guard.edit().clear().apply()
+                                        sessionPassword = chars
+                                        message = "تم فتح الخزنة"
+                                    } else {
+                                        chars.fill('\u0000')
+                                        val fails = guard.getInt("fails", 0) + 1
+                                        val until = if (fails >= 5) System.currentTimeMillis() + 30_000L * (fails - 4) else 0L
+                                        guard.edit().putInt("fails", fails).putLong("until", until).apply()
+                                        message = "كلمة المرور غير صحيحة"
+                                    }
+                                } else {
+                                    store.setPassword(chars.copyOf())
+                                    sessionPassword = chars
+                                    message = "تم إنشاء الخزنة"
+                                }
+                            } catch (e: Exception) {
+                                chars.fill('\u0000')
+                                message = e.message ?: "تعذر إنشاء كلمة المرور"
+                            } finally {
+                                password = ""
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(if (store.hasPassword()) "فتح الخزنة" else "إنشاء الخزنة") }
+                    Text("تشفير محلي • لا يتطلب اتصالاً بالإنترنت", style = MaterialTheme.typography.bodySmall)
+                } else {
+                    Button(
+                        onClick = {
+                            pickerOpen = true
+                            picker.launch(arrayOf("*/*"))
+                        },
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Add, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (busy) "جارٍ التشفير…" else "إضافة ملفات")
+                    }
+                    ScrollableTabRow(selectedTabIndex = tab, edgePadding = 0.dp) {
+                        CATEGORIES.forEachIndexed { i, c ->
+                            Tab(selected = tab == i, onClick = { tab = i }, text = { Text(c.first) })
+                        }
+                    }
+                    OutlinedTextField(query, { query = it }, label = { Text("بحث") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth())
+                    TextButton(onClick = { sort = (sort + 1) % 3 }) {
+                        Text("الفرز: " + listOf("الأحدث", "الاسم", "الحجم")[sort])
+                    }
+                    val all = remember(refresh) { store.listFiles() }
+                    val extensions = CATEGORIES[tab].second
+                    val files = all.filter {
+                        val n = store.displayName(it)
+                        n.contains(query, true) &&
+                            (extensions.isEmpty() || n.substringAfterLast('.', "").lowercase() in extensions)
+                    }.let { list ->
+                        when (sort) {
+                            1 -> list.sortedBy { store.displayName(it).lowercase() }
+                            2 -> list.sortedByDescending { it.length() }
+                            else -> list
+                        }
+                    }
+                    if (files.isEmpty()) {
+                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            Text("لا توجد ملفات")
+                        }
+                    } else {
+                        LazyColumn(Modifier.weight(1f)) {
+                            items(files, key = { it.name }) { file ->
+                                VaultFileRow(
+                                    file = file,
+                                    name = store.displayName(file),
+                                    onDelete = {
+                                        if (store.remove(file)) {
+                                            message = "تم حذف الملف"
+                                            refresh++
+                                        } else {
+                                            message = "تعذر حذف الملف"
+                                        }
+                                    },
+                                    onExport = {
+                                        try {
+                                            val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
+                                            cleanupOldExports(context)
+                                            val out = File(
+                                                exportDir,
+                                                "${UUID.randomUUID()}_${store.displayName(file)}"
+                                            )
+                                            store.exportToFile(file, out, sessionPassword!!.copyOf())
+                                            val uri = androidx.core.content.FileProvider.getUriForFile(
+                                                context, context.packageName + ".provider", out
+                                            )
+                                            val intent = Intent(Intent.ACTION_VIEW).apply {
+                                                setDataAndType(uri, android.webkit.MimeTypeMap.getSingleton()
+                                                    .getMimeTypeFromExtension(out.extension.lowercase()) ?: "*/*")
+                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                            }
+                                            context.startActivity(Intent.createChooser(intent, "فتح الملف"))
+                                        } catch (e: Exception) { message = "تعذر فتح الملف: ${e.message}" }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            // Without a widget there would be no way back into the vault.
+                            val widgets = AppWidgetManager.getInstance(context)
+                                .getAppWidgetIds(SecretWidgetProvider.component(context))
+                            if (widgets.isEmpty()) {
+                                message = "أضف أداة «مساحة شفافة» إلى الشاشة الرئيسية أولاً"
+                            } else {
+                                lock()
+                                File(context.cacheDir, "exports").listFiles()?.forEach { it.delete() }
+                                // DONT_KILL_APP: let finishAndRemoveTask() run; the system
+                                // still notifies the launcher of the change.
+                                context.packageManager.setComponentEnabledSetting(
+                                    launcherComponent,
+                                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                                    PackageManager.DONT_KILL_APP
+                                )
+                                (context as ComponentActivity).finishAndRemoveTask()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.VisibilityOff, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("إخفاء الخزنة وتسجيل الخروج")
+                    }
+                    TextButton(
+                        onClick = {
+                            context.packageManager.setComponentEnabledSetting(
+                                launcherComponent,
+                                PackageManager.COMPONENT_ENABLED_STATE_DEFAULT,
+                                PackageManager.DONT_KILL_APP
+                            )
+                            message = "تمت استعادة أيقونة «الأدوات»"
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("استعادة أيقونة التطبيق") }
+                    OutlinedButton(
+                        onClick = { lock() },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Icon(Icons.Default.Lock, null); Spacer(Modifier.width(8.dp)); Text("قفل الخزنة") }
+                }
+                if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.primary)
+            }
+        }
+    }
+}
+
+@Composable
+private fun VaultFileRow(file: File, name: String, onDelete: () -> Unit, onExport: () -> Unit) {
+    ListItem(
+        headlineContent = { Text(name) },
+        supportingContent = { Text("${name.substringAfterLast('.', "ملف").uppercase()} • ${android.text.format.Formatter.formatShortFileSize(androidx.compose.ui.platform.LocalContext.current, file.length())}") },
+        leadingContent = { Icon(Icons.Default.InsertDriveFile, null) },
+        trailingContent = {
+            Row {
+                IconButton(onClick = onExport) { Icon(Icons.Default.Visibility, "فتح") }
+                IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, "حذف") }
+            }
+        }
+    )
+    HorizontalDivider()
+}
+
+
+/**
+ * Plaintext exports are temporary files needed by external viewer apps.
+ * Keep recent files available, and remove stale exports after 24 hours.
+ */
+private fun cleanupOldExports(context: Context) {
+    val exportDir = File(context.cacheDir, "exports")
+    if (!exportDir.isDirectory) return
+
+    val cutoff = System.currentTimeMillis() - 24L * 60L * 60L * 1000L
+    exportDir.listFiles()?.forEach { cached ->
+        val abandonedDecryptStaging = cached.isFile &&
+            cached.name.startsWith(".") &&
+            cached.name.contains(".decrypt-") &&
+            cached.name.endsWith(".tmp")
+
+        // Staging files are never shared with other apps. If the process was
+        // interrupted during decryption, remove the leftover plaintext on startup.
+        if (abandonedDecryptStaging || (cached.isFile && cached.lastModified() < cutoff)) {
+            cached.delete()
+        }
+    }
+}
