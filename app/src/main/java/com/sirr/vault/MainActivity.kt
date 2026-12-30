@@ -1,0 +1,166 @@
+package com.sirr.vault
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import java.io.File
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val store = VaultStore(this)
+        setContent { SirrApp(store) }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SirrApp(store: VaultStore) {
+    var password by remember { mutableStateOf("") }
+    var sessionPassword by remember { mutableStateOf<CharArray?>(null) }
+    var message by remember { mutableStateOf("") }
+    var refresh by remember { mutableIntStateOf(0) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null && sessionPassword != null) {
+            try {
+                val name = context.contentResolver.query(uri, null, null, null, null)?.use { c ->
+                    val idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0 && c.moveToFirst()) c.getString(idx) else "private_file"
+                } ?: "private_file"
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: error("تعذر قراءة الملف")
+                store.importFile(name, bytes, sessionPassword!!.copyOf())
+                message = "تم استيراد الملف وتشفيره"
+                refresh++
+            } catch (e: Exception) { message = "تعذر الاستيراد: ${e.message}" }
+        }
+    }
+
+    MaterialTheme(colorScheme = darkColorScheme(
+        primary = androidx.compose.ui.graphics.Color(0xFF4D9DFF),
+        background = androidx.compose.ui.graphics.Color(0xFF071426),
+        surface = androidx.compose.ui.graphics.Color(0xFF10243D)
+    )) {
+        Scaffold(topBar = {
+            CenterAlignedTopAppBar(title = { Text("SIRR  •  الخزنة الخاصة") })
+        }) { padding ->
+            Column(
+                Modifier.fillMaxSize().padding(padding).padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                if (sessionPassword == null) {
+                    Icon(Icons.Default.Lock, null, Modifier.size(52.dp).align(Alignment.CenterHorizontally))
+                    Text(
+                        if (store.hasPassword()) "أدخل كلمة المرور لفتح الخزنة" else "أنشئ كلمة مرور الخزنة",
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                    OutlinedTextField(
+                        value = password, onValueChange = { password = it },
+                        label = { Text("كلمة المرور") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    Button(
+                        onClick = {
+                            val chars = password.toCharArray()
+                            if (store.hasPassword()) {
+                                if (store.verifyPassword(chars)) {
+                                    sessionPassword = chars
+                                    message = "تم فتح الخزنة"
+                                } else message = "كلمة المرور غير صحيحة"
+                            } else {
+                                try {
+                                    store.setPassword(chars)
+                                    sessionPassword = chars
+                                    message = "تم إنشاء الخزنة"
+                                } catch (e: Exception) { message = e.message ?: "تعذر إنشاء كلمة المرور" }
+                            }
+                            password = ""
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(if (store.hasPassword()) "فتح الخزنة" else "إنشاء الخزنة") }
+                    Text("تشفير محلي • لا يتطلب اتصالاً بالإنترنت", style = MaterialTheme.typography.bodySmall)
+                } else {
+                    Text("ملفاتك محفوظة داخل مساحة خاصة مشفرة.")
+                    Button(
+                        onClick = { picker.launch(arrayOf("*/*")) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Add, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("إضافة صورة أو ملف أو APK")
+                    }
+                    val files = remember(refresh) { store.listFiles() }
+                    if (files.isEmpty()) {
+                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            Text("الخزنة فارغة حالياً")
+                        }
+                    } else {
+                        LazyColumn(Modifier.weight(1f)) {
+                            items(files, key = { it.name }) { file ->
+                                VaultFileRow(
+                                    file = file,
+                                    name = store.displayName(file),
+                                    onDelete = { store.remove(file); refresh++ },
+                                    onExport = {
+                                        try {
+                                            val bytes = store.exportBytes(file, sessionPassword!!.copyOf())
+                                            val out = File(context.cacheDir, store.displayName(file))
+                                            out.writeBytes(bytes)
+                                            val uri = androidx.core.content.FileProvider.getUriForFile(
+                                                context, context.packageName + ".provider", out
+                                            )
+                                            val intent = Intent(Intent.ACTION_VIEW).apply {
+                                                setDataAndType(uri, "*/*")
+                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                            }
+                                            context.startActivity(Intent.createChooser(intent, "فتح الملف"))
+                                        } catch (e: Exception) { message = "تعذر فتح الملف: ${e.message}" }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = { sessionPassword?.fill('\u0000'); sessionPassword = null },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Icon(Icons.Default.Lock, null); Spacer(Modifier.width(8.dp)); Text("قفل الخزنة") }
+                }
+                if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.primary)
+            }
+        }
+    }
+}
+
+@Composable
+private fun VaultFileRow(file: File, name: String, onDelete: () -> Unit, onExport: () -> Unit) {
+    ListItem(
+        headlineContent = { Text(name) },
+        supportingContent = { Text("مشفّر داخل الخزنة") },
+        leadingContent = { Icon(Icons.Default.InsertDriveFile, null) },
+        trailingContent = {
+            Row {
+                IconButton(onClick = onExport) { Icon(Icons.Default.Visibility, "فتح") }
+                IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, "حذف") }
+            }
+        }
+    )
+    HorizontalDivider()
+}
