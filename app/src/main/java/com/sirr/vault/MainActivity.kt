@@ -1,6 +1,8 @@
 package com.sirr.vault
 
 import android.content.Intent
+import android.content.ComponentName
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -35,6 +37,15 @@ private fun SirrApp(store: VaultStore) {
     var message by remember { mutableStateOf("") }
     var refresh by remember { mutableIntStateOf(0) }
     val context = androidx.compose.ui.platform.LocalContext.current
+    val launcherComponent = remember(context) {
+        ComponentName(context.packageName, "${context.packageName}.LauncherAlias")
+    }
+    var launcherVisible by remember {
+        mutableStateOf(
+            context.packageManager.getComponentEnabledSetting(launcherComponent) !=
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+        )
+    }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null && sessionPassword != null) {
@@ -137,6 +148,24 @@ private fun SirrApp(store: VaultStore) {
                                 )
                             }
                         }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val nextVisible = !launcherVisible
+                            context.packageManager.setComponentEnabledSetting(
+                                launcherComponent,
+                                if (nextVisible) PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                                else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                                PackageManager.DONT_KILL_APP
+                            )
+                            launcherVisible = nextVisible
+                            message = if (nextVisible) "تمت استعادة أيقونة Sirr" else "تم إخفاء أيقونة Sirr. للاستدعاء: شارك صورة إلى Photo Viewer ثم انقر عليها 7 مرات."
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Visibility, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (launcherVisible) "إخفاء أيقونة Sirr" else "استعادة أيقونة Sirr")
                     }
                     OutlinedButton(
                         onClick = { sessionPassword?.fill('\u0000'); sessionPassword = null },
