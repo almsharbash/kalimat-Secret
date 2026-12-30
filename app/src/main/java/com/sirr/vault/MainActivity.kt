@@ -155,21 +155,41 @@ private fun SirrApp(store: VaultStore) {
                     }
                     OutlinedButton(
                         onClick = {
-                            val nextVisible = !launcherVisible
+                            // Clear the in-memory session before concealing the launcher entry.
+                            sessionPassword?.fill('\\u0000')
+                            sessionPassword = null
+                            password = ""
                             context.packageManager.setComponentEnabledSetting(
                                 launcherComponent,
-                                if (nextVisible) PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-                                else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                                PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
                                 PackageManager.DONT_KILL_APP
                             )
-                            launcherVisible = nextVisible
-                            message = if (nextVisible) "تمت استعادة أيقونة Sirr" else "تم إخفاء الأيقونة. استخدم أداة «مساحة شفافة» التي أضفتها للشاشة الرئيسية، ثم انقر سبع مرات بسرعة."
+                            launcherVisible = false
+                            message = "تم إخفاء Sirr وتسجيل الخروج. للاستدعاء استخدم الأداة الشفافة وانقر سبع مرات."
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(Icons.Default.Visibility, null)
+                        Icon(Icons.Default.VisibilityOff, null)
                         Spacer(Modifier.width(8.dp))
-                        Text(if (launcherVisible) "إخفاء أيقونة Sirr" else "استعادة أيقونة Sirr")
+                        Text("إخفاء الخزنة وتسجيل الخروج")
+                    }
+                    if (!launcherVisible) {
+                        OutlinedButton(
+                            onClick = {
+                                context.packageManager.setComponentEnabledSetting(
+                                    launcherComponent,
+                                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                                    PackageManager.DONT_KILL_APP
+                                )
+                                launcherVisible = true
+                                message = "تمت استعادة أيقونة Sirr"
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.Visibility, null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("استعادة أيقونة Sirr")
+                        }
                     }
                     OutlinedButton(
                         onClick = { sessionPassword?.fill('\u0000'); sessionPassword = null },
