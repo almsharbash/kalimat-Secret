@@ -1,4 +1,12 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Remove the permission injected by AndroidX Core. The app does not use
+         ContextCompat.registerReceiver with RECEIVER_NOT_EXPORTED. -->
+    <uses-permission
+        android:name="${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+        tools:node="remove" />
+
     <application
         android:allowBackup="false"
         android:label="@string/app_name"
@@ -16,6 +24,7 @@
         </provider>
         <activity
             android:name=".TapGateActivity"
+            android:taskAffinity=""
             android:exported="false"
             android:excludeFromRecents="true"
             android:theme="@style/Theme.Sirr.TransparentGate" />
