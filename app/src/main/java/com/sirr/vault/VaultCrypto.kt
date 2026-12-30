@@ -52,7 +52,7 @@ object VaultCrypto {
                 nonce.fill(0)
             }
         } finally {
-            password.fill('\\u0000')
+            password.fill('\u0000')
         }
     }
 
@@ -75,7 +75,7 @@ object VaultCrypto {
                 encrypted.fill(0)
             }
         } finally {
-            password.fill('\\u0000')
+            password.fill('\u0000')
         }
     }
 
