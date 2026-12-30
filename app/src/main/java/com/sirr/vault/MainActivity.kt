@@ -1,13 +1,15 @@
 package com.sirr.vault
 
-import android.appwidget.AppWidgetManager
 import android.content.Intent
 import android.content.Context
 import android.content.ComponentName
 import android.content.pm.PackageManager
+import android.appwidget.AppWidgetManager
+import android.view.WindowManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import android.net.Uri
 import android.os.Bundle
-import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -23,14 +25,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // No screenshots and no vault preview in Recents.
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         cleanupOldExports(this)
         val store = VaultStore(this)
@@ -38,57 +42,74 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private val CATEGORIES = listOf(
+    "الكل" to emptySet<String>(),
+    "الصور" to setOf("jpg", "jpeg", "png", "gif", "webp", "heic"),
+    "الفيديو" to setOf("mp4", "mkv", "mov", "3gp", "webm"),
+    "الصوت" to setOf("mp3", "m4a", "wav", "ogg", "opus", "aac"),
+    "المستندات" to setOf("pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv"),
+    "المضغوطة" to setOf("zip", "rar", "7z", "tar", "gz"),
+    "APK" to setOf("apk")
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SirrApp(store: VaultStore) {
-    val passwordState = remember { mutableStateOf("") }
-    var password by passwordState
-    val sessionPasswordState = remember { mutableStateOf<CharArray?>(null) }
-    var sessionPassword by sessionPasswordState
+    var password by remember { mutableStateOf("") }
+    var sessionPassword by remember { mutableStateOf<CharArray?>(null) }
     var message by remember { mutableStateOf("") }
     var refresh by remember { mutableIntStateOf(0) }
-    val pickerOpenState = remember { mutableStateOf(false) }
-    var pickerOpen by pickerOpenState
     val context = androidx.compose.ui.platform.LocalContext.current
-    val activity = context as ComponentActivity
     val launcherComponent = remember(context) {
-        ComponentName(context.packageName, "${context.packageName}.LauncherAlias")
+        ComponentName(context.packageName, "com.sirr.vault.LauncherAlias")
+    }
+    var tab by remember { mutableIntStateOf(0) }
+    var query by remember { mutableStateOf("") }
+    var sort by remember { mutableIntStateOf(0) }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val guard = remember { context.getSharedPreferences("guard", Context.MODE_PRIVATE) }
+    var pickerOpen by remember { mutableStateOf(false) }
+
+    fun lock() {
+        sessionPassword?.fill('\u0000')
+        sessionPassword = null
+        password = ""
     }
 
-    fun lockSession() {
-        sessionPasswordState.value?.fill('\u0000')
-        sessionPasswordState.value = null
-        passwordState.value = ""
-    }
-
-    // Read the latest picker state and clear the actual state holders on backgrounding.
-    // The system document picker is the only external activity allowed to keep this session open.
-    DisposableEffect(activity) {
+    // Lock whenever the vault leaves the screen, except while the system file picker is open.
+    DisposableEffect(context) {
+        val lifecycle = (context as ComponentActivity).lifecycle
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP && !pickerOpenState.value) {
-                lockSession()
-            }
+            if (event == Lifecycle.Event.ON_STOP && !pickerOpen) lock()
         }
-        activity.lifecycle.addObserver(observer)
-        onDispose { activity.lifecycle.removeObserver(observer) }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
     }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
         pickerOpen = false
-        val activePassword = sessionPasswordState.value
-        if (uri != null && activePassword != null) {
-            try {
-                val name = context.contentResolver.query(uri, null, null, null, null)?.use { c ->
-                    val idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-                    if (idx >= 0 && c.moveToFirst()) c.getString(idx) else "private_file"
-                } ?: "private_file"
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    store.importFile(name, input, activePassword.copyOf())
-                } ?: error("تعذر قراءة الملف")
-                message = "تم استيراد الملف وتشفيره"
+        val key = sessionPassword?.copyOf()
+        if (uris.isNotEmpty() && key != null) {
+            busy = true
+            scope.launch {
+                val done = withContext(Dispatchers.IO) {
+                    uris.count { uri ->
+                        runCatching {
+                            val name = context.contentResolver.query(uri, null, null, null, null)?.use { c ->
+                                val i = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                                if (i >= 0 && c.moveToFirst()) c.getString(i) else null
+                            } ?: "private_file"
+                            context.contentResolver.openInputStream(uri)!!.use {
+                                store.importFile(name, it, key.copyOf())
+                            }
+                        }.isSuccess
+                    }
+                }
+                key.fill('\u0000')
+                message = "تم استيراد $done من ${uris.size}"
+                busy = false
                 refresh++
-            } catch (e: Exception) {
-                message = "تعذر الاستيراد: ${e.message}"
             }
         }
     }
@@ -119,15 +140,25 @@ private fun SirrApp(store: VaultStore) {
                         singleLine = true
                     )
                     Button(
-                        onClick = {
+                        onClick = unlock@{
+                            val wait = (guard.getLong("until", 0) - System.currentTimeMillis()) / 1000
+                            if (wait > 0) { message = "انتظر $wait ثانية"; return@unlock }
+                            if (!store.hasPassword() && password.length < 8) {
+                                message = "الرمز أو كلمة السر 8 خانات على الأقل"
+                                return@unlock
+                            }
                             val chars = password.toCharArray()
                             try {
                                 if (store.hasPassword()) {
                                     if (store.verifyPassword(chars.copyOf())) {
+                                        guard.edit().clear().apply()
                                         sessionPassword = chars
                                         message = "تم فتح الخزنة"
                                     } else {
                                         chars.fill('\u0000')
+                                        val fails = guard.getInt("fails", 0) + 1
+                                        val until = if (fails >= 5) System.currentTimeMillis() + 30_000L * (fails - 4) else 0L
+                                        guard.edit().putInt("fails", fails).putLong("until", until).apply()
                                         message = "كلمة المرور غير صحيحة"
                                     }
                                 } else {
@@ -146,31 +177,44 @@ private fun SirrApp(store: VaultStore) {
                     ) { Text(if (store.hasPassword()) "فتح الخزنة" else "إنشاء الخزنة") }
                     Text("تشفير محلي • لا يتطلب اتصالاً بالإنترنت", style = MaterialTheme.typography.bodySmall)
                 } else {
-                    Text("ملفاتك محفوظة داخل مساحة خاصة مشفرة.")
-                    Text(
-                        "قبل إخفاء الأيقونة: أضف أداة «مساحة شفافة» من قائمة الأدوات في الشاشة الرئيسية. حجمها الافتراضي 1×1 ويمكن تكبيرها إذا سمح المشغّل.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
                     Button(
                         onClick = {
                             pickerOpen = true
-                            try {
-                                picker.launch(arrayOf("*/*"))
-                            } catch (e: Exception) {
-                                pickerOpen = false
-                                message = "تعذر فتح منتقي الملفات: ${e.message}"
-                            }
+                            picker.launch(arrayOf("*/*"))
                         },
+                        enabled = !busy,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(Icons.Default.Add, null)
                         Spacer(Modifier.width(8.dp))
-                        Text("إضافة صورة أو ملف أو APK")
+                        Text(if (busy) "جارٍ التشفير…" else "إضافة ملفات")
                     }
-                    val files = remember(refresh) { store.listFiles() }
+                    ScrollableTabRow(selectedTabIndex = tab, edgePadding = 0.dp) {
+                        CATEGORIES.forEachIndexed { i, c ->
+                            Tab(selected = tab == i, onClick = { tab = i }, text = { Text(c.first) })
+                        }
+                    }
+                    OutlinedTextField(query, { query = it }, label = { Text("بحث") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth())
+                    TextButton(onClick = { sort = (sort + 1) % 3 }) {
+                        Text("الفرز: " + listOf("الأحدث", "الاسم", "الحجم")[sort])
+                    }
+                    val all = remember(refresh) { store.listFiles() }
+                    val extensions = CATEGORIES[tab].second
+                    val files = all.filter {
+                        val n = store.displayName(it)
+                        n.contains(query, true) &&
+                            (extensions.isEmpty() || n.substringAfterLast('.', "").lowercase() in extensions)
+                    }.let { list ->
+                        when (sort) {
+                            1 -> list.sortedBy { store.displayName(it).lowercase() }
+                            2 -> list.sortedByDescending { it.length() }
+                            else -> list
+                        }
+                    }
                     if (files.isEmpty()) {
                         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            Text("الخزنة فارغة حالياً")
+                            Text("لا توجد ملفات")
                         }
                     } else {
                         LazyColumn(Modifier.weight(1f)) {
@@ -194,18 +238,17 @@ private fun SirrApp(store: VaultStore) {
                                                 exportDir,
                                                 "${UUID.randomUUID()}_${store.displayName(file)}"
                                             )
-                                            store.exportToFile(file, out, sessionPasswordState.value!!.copyOf())
+                                            store.exportToFile(file, out, sessionPassword!!.copyOf())
                                             val uri = androidx.core.content.FileProvider.getUriForFile(
                                                 context, context.packageName + ".provider", out
                                             )
                                             val intent = Intent(Intent.ACTION_VIEW).apply {
-                                                setDataAndType(uri, "*/*")
+                                                setDataAndType(uri, android.webkit.MimeTypeMap.getSingleton()
+                                                    .getMimeTypeFromExtension(out.extension.lowercase()) ?: "*/*")
                                                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                             }
                                             context.startActivity(Intent.createChooser(intent, "فتح الملف"))
-                                        } catch (e: Exception) {
-                                            message = "تعذر فتح الملف: ${e.message}"
-                                        }
+                                        } catch (e: Exception) { message = "تعذر فتح الملف: ${e.message}" }
                                     }
                                 )
                             }
@@ -213,19 +256,22 @@ private fun SirrApp(store: VaultStore) {
                     }
                     OutlinedButton(
                         onClick = {
-                            val widgetIds = AppWidgetManager.getInstance(context)
+                            // Without a widget there would be no way back into the vault.
+                            val widgets = AppWidgetManager.getInstance(context)
                                 .getAppWidgetIds(SecretWidgetProvider.component(context))
-                            if (widgetIds.isEmpty()) {
+                            if (widgets.isEmpty()) {
                                 message = "أضف أداة «مساحة شفافة» إلى الشاشة الرئيسية أولاً"
                             } else {
-                                lockSession()
+                                lock()
                                 File(context.cacheDir, "exports").listFiles()?.forEach { it.delete() }
+                                // DONT_KILL_APP: let finishAndRemoveTask() run; the system
+                                // still notifies the launcher of the change.
                                 context.packageManager.setComponentEnabledSetting(
                                     launcherComponent,
                                     PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
                                     PackageManager.DONT_KILL_APP
                                 )
-                                activity.finishAndRemoveTask()
+                                (context as ComponentActivity).finishAndRemoveTask()
                             }
                         },
                         modifier = Modifier.fillMaxWidth()
@@ -246,7 +292,7 @@ private fun SirrApp(store: VaultStore) {
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("استعادة أيقونة التطبيق") }
                     OutlinedButton(
-                        onClick = { lockSession() },
+                        onClick = { lock() },
                         modifier = Modifier.fillMaxWidth()
                     ) { Icon(Icons.Default.Lock, null); Spacer(Modifier.width(8.dp)); Text("قفل الخزنة") }
                 }
@@ -260,7 +306,7 @@ private fun SirrApp(store: VaultStore) {
 private fun VaultFileRow(file: File, name: String, onDelete: () -> Unit, onExport: () -> Unit) {
     ListItem(
         headlineContent = { Text(name) },
-        supportingContent = { Text("مشفّر داخل الخزنة") },
+        supportingContent = { Text("${name.substringAfterLast('.', "ملف").uppercase()} • ${android.text.format.Formatter.formatShortFileSize(androidx.compose.ui.platform.LocalContext.current, file.length())}") },
         leadingContent = { Icon(Icons.Default.InsertDriveFile, null) },
         trailingContent = {
             Row {
@@ -272,9 +318,10 @@ private fun VaultFileRow(file: File, name: String, onDelete: () -> Unit, onExpor
     HorizontalDivider()
 }
 
+
 /**
  * Plaintext exports are temporary files needed by external viewer apps.
- * Keep recent files available, and remove stale files after 24 hours.
+ * Keep recent files available, and remove stale exports after 24 hours.
  */
 private fun cleanupOldExports(context: Context) {
     val exportDir = File(context.cacheDir, "exports")
@@ -286,6 +333,9 @@ private fun cleanupOldExports(context: Context) {
             cached.name.startsWith(".") &&
             cached.name.contains(".decrypt-") &&
             cached.name.endsWith(".tmp")
+
+        // Staging files are never shared with other apps. If the process was
+        // interrupted during decryption, remove the leftover plaintext on startup.
         if (abandonedDecryptStaging || (cached.isFile && cached.lastModified() < cutoff)) {
             cached.delete()
         }
