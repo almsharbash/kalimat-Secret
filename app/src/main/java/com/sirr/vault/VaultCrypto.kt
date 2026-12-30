@@ -146,7 +146,7 @@ object VaultCrypto {
         } finally {
             staging.delete()
             buffer.fill(0)
-            password.fill('\\u0000')
+            password.fill('\u0000')
         }
     }
 
