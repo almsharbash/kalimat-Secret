@@ -144,7 +144,14 @@ private fun SirrApp(store: VaultStore) {
                                 VaultFileRow(
                                     file = file,
                                     name = store.displayName(file),
-                                    onDelete = { store.remove(file); refresh++ },
+                                    onDelete = {
+                                        if (store.remove(file)) {
+                                            message = "تم حذف الملف"
+                                            refresh++
+                                        } else {
+                                            message = "تعذر حذف الملف"
+                                        }
+                                    },
                                     onExport = {
                                         try {
                                             val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
