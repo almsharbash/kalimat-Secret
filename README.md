@@ -25,9 +25,13 @@ The GitHub Actions workflow in `.github/workflows/android.yml` is intended to bu
 - Add safe lock/recovery behavior before considering launcher-icon hiding.
 
 
-## Private photo entry (Android limitation-aware)
 
-After unlocking the vault, use **Hide Sirr icon** to disable the normal launcher icon.
-To enter again, open a photo in the phone gallery, choose **Share**, select **Photo Viewer**, then tap the displayed photo seven times in quick succession. Sirr then opens its password screen. After unlocking, choose **Restore Sirr icon** to show the launcher icon again.
+## Transparent seven-tap home-screen widget
 
-Android does not allow a normal app to monitor taps made inside another gallery app. Therefore, the seven taps are handled by Sirr's own neutral photo-viewer share target after the user shares a photo to it; tapping the photo in the gallery itself does not launch Sirr. The app may still be visible in Android Settings, app-management screens, and the system share sheet. This is launcher-icon concealment, not system-level invisibility.
+After the first setup and password creation, add the **transparent widget** from the Android home-screen widget picker before hiding the Sirr launcher icon. Its default minimum footprint is 1×1 cells; the launcher may allow resizing it larger (for example 2×2).
+
+The widget's first tap opens a fully transparent touch surface and counts as the first tap. Six more quick taps on that surface complete the seven-tap sequence and open Sirr's password screen. A gap longer than 1.5 seconds restarts the count. Press Back to cancel the transparent surface.
+
+Only after confirming the widget works should the user hide the Sirr launcher icon. To restore the icon, invoke the widget, complete the seven taps, unlock Sirr, and choose **Restore Sirr icon**. Removing the widget does not delete vault files, but the launcher icon may need to be restored through Android's app settings or by reinstalling/enabling the launcher component; therefore keep the widget in place.
+
+Android launchers vary: widget sizing, placement, and visibility may differ. This hides the launcher icon only; Sirr may remain visible in Android Settings, app management, and widget/share pickers. The transparent widget does not create a truly empty launcher area and its touch surface temporarily intercepts screen taps while the seven-tap gate is active.
