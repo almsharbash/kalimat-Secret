@@ -156,7 +156,7 @@ private fun SirrApp(store: VaultStore) {
                     OutlinedButton(
                         onClick = {
                             // Clear the in-memory session before concealing the launcher entry.
-                            sessionPassword?.fill('\\u0000')
+                            sessionPassword?.fill('\u0000')
                             sessionPassword = null
                             password = ""
                             context.packageManager.setComponentEnabledSetting(
