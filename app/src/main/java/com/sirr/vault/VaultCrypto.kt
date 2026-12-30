@@ -98,6 +98,10 @@ object VaultCrypto {
      */
     fun decryptToFile(source: File, target: File, password: CharArray) {
         val buffer = ByteArray(BUFFER_SIZE)
+        val staging = File(
+            target.parentFile ?: error("مسار التصدير غير صالح"),
+            ".${target.name}.decrypt-${java.util.UUID.randomUUID()}.tmp"
+        )
         try {
             FileInputStream(source).use { raw ->
                 val input = DataInputStream(raw)
@@ -110,7 +114,7 @@ object VaultCrypto {
                 input.readFully(nonce)
                 val cipher = Cipher.getInstance("AES/GCM/NoPadding")
                 cipher.init(Cipher.DECRYPT_MODE, derive(password, salt), GCMParameterSpec(128, nonce))
-                FileOutputStream(target).use { output ->
+                FileOutputStream(staging).use { output ->
                     while (true) {
                         val count = input.read(buffer)
                         if (count < 0) break
@@ -134,11 +138,16 @@ object VaultCrypto {
                     }
                 }
             }
+            // Publish the plaintext export only after GCM authentication succeeds.
+            check(!target.exists()) { "ملف التصدير موجود بالفعل" }
+            check(staging.renameTo(target)) { "تعذر إنهاء ملف التصدير" }
         } catch (e: Exception) {
             target.delete()
             throw e
         } finally {
+            staging.delete()
             buffer.fill(0)
+            password.fill('\\u0000')
         }
     }
 
