@@ -70,7 +70,7 @@ private fun SirrApp(store: VaultStore) {
         surface = androidx.compose.ui.graphics.Color(0xFF10243D)
     )) {
         Scaffold(topBar = {
-            CenterAlignedTopAppBar(title = { Text("SIRR  •  الخزنة الخاصة") })
+            CenterAlignedTopAppBar(title = { Text("الأدوات") })
         }) { padding ->
             Column(
                 Modifier.fillMaxSize().padding(padding).padding(20.dp),
@@ -180,7 +180,7 @@ private fun SirrApp(store: VaultStore) {
                                 PackageManager.DONT_KILL_APP
                             )
                             launcherVisible = false
-                            message = "تم إخفاء Sirr وتسجيل الخروج. للاستدعاء استخدم الأداة الشفافة وانقر سبع مرات."
+                            message = "تم إخفاء التطبيق وتسجيل الخروج. للاستدعاء استخدم الأداة الشفافة وانقر سبع مرات."
                             (context as? ComponentActivity)?.finish()
                         },
                         modifier = Modifier.fillMaxWidth()
@@ -198,13 +198,13 @@ private fun SirrApp(store: VaultStore) {
                                     PackageManager.DONT_KILL_APP
                                 )
                                 launcherVisible = true
-                                message = "تمت استعادة أيقونة Sirr"
+                                message = "تمت استعادة أيقونة الأدوات"
                             },
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Icon(Icons.Default.Visibility, null)
                             Spacer(Modifier.width(8.dp))
-                            Text("استعادة أيقونة Sirr")
+                            Text("استعادة أيقونة الأدوات")
                         }
                     }
                     OutlinedButton(
