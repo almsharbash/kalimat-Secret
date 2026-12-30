@@ -2,40 +2,56 @@ package com.sirr.vault
 
 import android.content.Context
 import java.io.File
+import java.io.FileOutputStream
 import java.io.InputStream
+import java.util.UUID
 
 class VaultStore(context: Context) {
     private val root = File(context.filesDir, "private_vault").apply { mkdirs() }
     private val marker = File(root, ".password-check")
 
-    fun hasPassword(): Boolean = marker.exists()
+    fun hasPassword(): Boolean = marker.isFile && marker.length() > 0L
 
     fun setPassword(password: CharArray) {
+        val temp = File(root, ".password-check-${UUID.randomUUID()}.tmp")
         try {
             require(password.size >= 6) { "استخدم 6 أحرف أو أرقام على الأقل" }
-            val check = VaultCrypto.encrypt("SIRR-VAULT-OK".toByteArray(), password)
-            val temp = File(root, ".password-check.tmp")
-            temp.writeBytes(check)
-            if (marker.exists()) marker.delete()
+            check(!marker.exists()) { "إعداد كلمة المرور موجود بالفعل" }
+            val checkBytes = VaultCrypto.encrypt("SIRR-VAULT-OK".toByteArray(), password)
+            try {
+                FileOutputStream(temp).use { output ->
+                    output.write(checkBytes)
+                    output.fd.sync()
+                }
+            } finally {
+                checkBytes.fill(0)
+            }
             check(temp.renameTo(marker)) { "تعذر حفظ إعداد كلمة المرور" }
         } finally {
-            password.fill('\u0000')
+            temp.delete()
+            password.fill('\\u0000')
         }
     }
 
     fun verifyPassword(password: CharArray): Boolean = try {
-        String(VaultCrypto.readEncrypted(marker, password)) == "SIRR-VAULT-OK"
+        if (!hasPassword()) return false
+        val plain = VaultCrypto.readEncrypted(marker, password)
+        try {
+            plain.contentEquals("SIRR-VAULT-OK".toByteArray())
+        } finally {
+            plain.fill(0)
+        }
     } catch (_: Exception) {
         false
     } finally {
-        password.fill('\u0000')
+        password.fill('\\u0000')
     }
 
     /** Streams the selected document directly into encrypted vault storage. */
     fun importFile(displayName: String, input: InputStream, password: CharArray): String {
-        val safe = displayName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(80)
+        val safe = displayName.replace(Regex("[^\\\\p{L}\\\\p{N}._-]"), "_").take(80)
             .ifBlank { "private_file" }
-        val id = "${System.currentTimeMillis()}_${safe}.svault"
+        val id = "${UUID.randomUUID()}_${safe}.svault"
         val target = File(root, id)
         val temp = File(root, "$id.tmp")
         try {
@@ -47,7 +63,7 @@ class VaultStore(context: Context) {
             target.delete()
             throw e
         } finally {
-            password.fill('\u0000')
+            password.fill('\\u0000')
         }
     }
 
@@ -70,7 +86,7 @@ class VaultStore(context: Context) {
             target.parentFile?.mkdirs()
             VaultCrypto.decryptToFile(file, target, password)
         } finally {
-            password.fill('\u0000')
+            password.fill('\\u0000')
         }
     }
 
