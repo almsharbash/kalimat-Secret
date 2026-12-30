@@ -39,25 +39,44 @@ object VaultCrypto {
     }
 
     fun encrypt(input: ByteArray, password: CharArray): ByteArray {
-        val salt = ByteArray(16).also(random::nextBytes)
-        val nonce = ByteArray(12).also(random::nextBytes)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, derive(password, salt), GCMParameterSpec(128, nonce))
-        val encrypted = cipher.doFinal(input)
-        return MAGIC.toByteArray(Charsets.US_ASCII) + salt + nonce + encrypted
+        try {
+            val salt = ByteArray(16).also(random::nextBytes)
+            val nonce = ByteArray(12).also(random::nextBytes)
+            try {
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.ENCRYPT_MODE, derive(password, salt), GCMParameterSpec(128, nonce))
+                val encrypted = cipher.doFinal(input)
+                return MAGIC.toByteArray(Charsets.US_ASCII) + salt + nonce + encrypted
+            } finally {
+                salt.fill(0)
+                nonce.fill(0)
+            }
+        } finally {
+            password.fill('\\u0000')
+        }
     }
 
     fun decrypt(payload: ByteArray, password: CharArray): ByteArray {
-        require(payload.size >= 48) { "ملف الخزنة غير صالح" }
-        require(String(payload.copyOfRange(0, 4), Charsets.US_ASCII) == MAGIC) {
-            "صيغة الملف غير معروفة"
+        try {
+            require(payload.size >= 48) { "ملف الخزنة غير صالح" }
+            require(String(payload.copyOfRange(0, 4), Charsets.US_ASCII) == MAGIC) {
+                "صيغة الملف غير معروفة"
+            }
+            val salt = payload.copyOfRange(4, 20)
+            val nonce = payload.copyOfRange(20, 32)
+            val encrypted = payload.copyOfRange(32, payload.size)
+            try {
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.DECRYPT_MODE, derive(password, salt), GCMParameterSpec(128, nonce))
+                return cipher.doFinal(encrypted)
+            } finally {
+                salt.fill(0)
+                nonce.fill(0)
+                encrypted.fill(0)
+            }
+        } finally {
+            password.fill('\\u0000')
         }
-        val salt = payload.copyOfRange(4, 20)
-        val nonce = payload.copyOfRange(20, 32)
-        val encrypted = payload.copyOfRange(32, payload.size)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, derive(password, salt), GCMParameterSpec(128, nonce))
-        return cipher.doFinal(encrypted)
     }
 
     /** Encrypts an input stream without holding the complete source file in memory. */
