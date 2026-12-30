@@ -110,6 +110,10 @@ private fun SirrApp(store: VaultStore) {
                     Text("تشفير محلي • لا يتطلب اتصالاً بالإنترنت", style = MaterialTheme.typography.bodySmall)
                 } else {
                     Text("ملفاتك محفوظة داخل مساحة خاصة مشفرة.")
+                    Text(
+                        "قبل إخفاء الأيقونة: أضف أداة «مساحة شفافة» من قائمة الأدوات في الشاشة الرئيسية. حجمها الافتراضي 1×1 ويمكن تكبيرها إذا سمح المشغّل.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
                     Button(
                         onClick = { picker.launch(arrayOf("*/*")) },
                         modifier = Modifier.fillMaxWidth()
@@ -159,7 +163,7 @@ private fun SirrApp(store: VaultStore) {
                                 PackageManager.DONT_KILL_APP
                             )
                             launcherVisible = nextVisible
-                            message = if (nextVisible) "تمت استعادة أيقونة Sirr" else "تم إخفاء أيقونة Sirr. للاستدعاء: شارك صورة إلى Photo Viewer ثم انقر عليها 7 مرات."
+                            message = if (nextVisible) "تمت استعادة أيقونة Sirr" else "تم إخفاء الأيقونة. استخدم أداة «مساحة شفافة» التي أضفتها للشاشة الرئيسية، ثم انقر سبع مرات بسرعة."
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
