@@ -116,12 +116,22 @@ object VaultCrypto {
                         if (count < 0) break
                         if (count > 0) {
                             val plain = cipher.update(buffer, 0, count)
-                            if (plain != null) output.write(plain)
+                            if (plain != null) {
+                                try {
+                                    output.write(plain)
+                                } finally {
+                                    plain.fill(0)
+                                }
+                            }
                         }
                     }
                     val finalBytes = cipher.doFinal()
-                    output.write(finalBytes)
-                    output.fd.sync()
+                    try {
+                        output.write(finalBytes)
+                        output.fd.sync()
+                    } finally {
+                        finalBytes.fill(0)
+                    }
                 }
             }
         } catch (e: Exception) {
