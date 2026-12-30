@@ -19,7 +19,7 @@ class VaultCryptoTest {
         assertArrayEquals(original, decrypted)
         decrypted.fill(0)
         encrypted.fill(0)
-        password.fill('\\u0000')
+        password.fill('\u0000')
     }
 
     @Test
