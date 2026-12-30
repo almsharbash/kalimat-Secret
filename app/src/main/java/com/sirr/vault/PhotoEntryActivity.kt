@@ -63,7 +63,7 @@ class PhotoEntryActivity : ComponentActivity() {
             tapCount = 0
             startActivity(
                 Intent(this, MainActivity::class.java).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
                     putExtra(EXTRA_SECRET_ENTRY, true)
                 }
             )
