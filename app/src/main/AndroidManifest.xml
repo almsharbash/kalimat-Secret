@@ -30,7 +30,6 @@
             android:name=".LauncherAlias"
             android:targetActivity=".MainActivity"
             android:label="Sirr"
-            android:icon="@mipmap/ic_launcher"
             android:enabled="true"
             android:exported="true">
             <intent-filter>
