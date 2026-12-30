@@ -44,13 +44,6 @@ private fun SirrApp(store: VaultStore) {
     val launcherComponent = remember(context) {
         ComponentName(context.packageName, "${context.packageName}.LauncherAlias")
     }
-    var launcherVisible by remember {
-        mutableStateOf(
-            context.packageManager.getComponentEnabledSetting(launcherComponent) !=
-                PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-        )
-    }
-
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null && sessionPassword != null) {
             try {
@@ -186,7 +179,6 @@ private fun SirrApp(store: VaultStore) {
                                 PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
                                 PackageManager.DONT_KILL_APP
                             )
-                            launcherVisible = false
                             message = "تم إخفاء التطبيق وتسجيل الخروج. للاستدعاء استخدم الأداة الشفافة وانقر سبع مرات."
                             (context as? ComponentActivity)?.finish()
                         },
@@ -195,24 +187,6 @@ private fun SirrApp(store: VaultStore) {
                         Icon(Icons.Default.VisibilityOff, null)
                         Spacer(Modifier.width(8.dp))
                         Text("إخفاء الخزنة وتسجيل الخروج")
-                    }
-                    if (!launcherVisible) {
-                        OutlinedButton(
-                            onClick = {
-                                context.packageManager.setComponentEnabledSetting(
-                                    launcherComponent,
-                                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-                                    PackageManager.DONT_KILL_APP
-                                )
-                                launcherVisible = true
-                                message = "تمت استعادة أيقونة الأدوات"
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Default.Visibility, null)
-                            Spacer(Modifier.width(8.dp))
-                            Text("استعادة أيقونة الأدوات")
-                        }
                     }
                     OutlinedButton(
                         onClick = { sessionPassword?.fill('\u0000'); sessionPassword = null },
