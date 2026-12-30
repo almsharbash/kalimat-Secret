@@ -17,6 +17,8 @@ import androidx.activity.ComponentActivity
 class TapGateActivity : ComponentActivity() {
     private var taps = 1
     private var lastTapAt = 0L
+    private var anchorX: Float? = null
+    private var anchorY: Float? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -40,17 +42,30 @@ class TapGateActivity : ComponentActivity() {
         val touchSurface = View(this).apply {
             setBackgroundColor(Color.TRANSPARENT)
             setOnTouchListener { _, event ->
-                if (event.action == MotionEvent.ACTION_UP) registerTap()
+                if (event.action == MotionEvent.ACTION_UP) registerTap(event.x, event.y)
                 true
             }
         }
         setContentView(touchSurface)
     }
 
-    private fun registerTap() {
+    private fun registerTap(x: Float, y: Float) {
         val now = SystemClock.elapsedRealtime()
-        if (now - lastTapAt > TAP_GAP_MS) taps = 0
-        taps++
+        val ax = anchorX
+        val ay = anchorY
+        val movedTooFar = ax != null && ay != null &&
+            kotlin.math.hypot((x - ax).toDouble(), (y - ay).toDouble()) > touchRadiusPx()
+        if (now - lastTapAt > TAP_GAP_MS || movedTooFar) {
+            taps = 1
+            anchorX = x
+            anchorY = y
+        } else {
+            if (anchorX == null || anchorY == null) {
+                anchorX = x
+                anchorY = y
+            }
+            taps++
+        }
         lastTapAt = now
 
         if (taps >= REQUIRED_TAPS) {
@@ -66,6 +81,9 @@ class TapGateActivity : ComponentActivity() {
     override fun onBackPressed() {
         finish()
     }
+
+    private fun touchRadiusPx(): Float =
+        48f * resources.displayMetrics.density
 
     companion object {
         const val EXTRA_INITIAL_TAP = "com.sirr.vault.INITIAL_TAP"
