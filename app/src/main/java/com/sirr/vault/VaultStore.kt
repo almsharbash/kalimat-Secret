@@ -33,18 +33,23 @@ class VaultStore(context: Context) {
         }
     }
 
-    fun verifyPassword(password: CharArray): Boolean = try {
-        if (!hasPassword()) return false
-        val plain = VaultCrypto.readEncrypted(marker, password)
-        try {
-            plain.contentEquals("SIRR-VAULT-OK".toByteArray())
+    fun verifyPassword(password: CharArray): Boolean {
+        return try {
+            if (!hasPassword()) {
+                false
+            } else {
+                val plain = VaultCrypto.readEncrypted(marker, password)
+                try {
+                    plain.contentEquals("SIRR-VAULT-OK".toByteArray())
+                } finally {
+                    plain.fill(0)
+                }
+            }
+        } catch (_: Exception) {
+            false
         } finally {
-            plain.fill(0)
+            password.fill('\u0000')
         }
-    } catch (_: Exception) {
-        false
-    } finally {
-        password.fill('\u0000')
     }
 
     /** Streams the selected document directly into encrypted vault storage. */
