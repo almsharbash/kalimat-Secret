@@ -1,6 +1,7 @@
 package com.sirr.vault
 
 import android.content.Intent
+import android.content.Context
 import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -21,10 +22,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import java.io.File
+import java.util.UUID
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        cleanupOldExports(this)
         val store = VaultStore(this)
         setContent { SirrApp(store) }
     }
@@ -145,13 +148,10 @@ private fun SirrApp(store: VaultStore) {
                                     onExport = {
                                         try {
                                             val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
-                                            val cutoff = System.currentTimeMillis() - 24L * 60L * 60L * 1000L
-                                            exportDir.listFiles()?.forEach { cached ->
-                                                if (cached.isFile && cached.lastModified() < cutoff) cached.delete()
-                                            }
+                                            cleanupOldExports(context)
                                             val out = File(
                                                 exportDir,
-                                                "${System.currentTimeMillis()}_${store.displayName(file)}"
+                                                "${UUID.randomUUID()}_${store.displayName(file)}"
                                             )
                                             store.exportToFile(file, out, sessionPassword!!.copyOf())
                                             val uri = androidx.core.content.FileProvider.getUriForFile(
@@ -232,4 +232,21 @@ private fun VaultFileRow(file: File, name: String, onDelete: () -> Unit, onExpor
         }
     )
     HorizontalDivider()
+}
+
+
+/**
+ * Plaintext exports are temporary files needed by external viewer apps.
+ * Keep recent files available, and remove stale exports after 24 hours.
+ */
+private fun cleanupOldExports(context: Context) {
+    val exportDir = File(context.cacheDir, "exports")
+    if (!exportDir.isDirectory) return
+
+    val cutoff = System.currentTimeMillis() - 24L * 60L * 60L * 1000L
+    exportDir.listFiles()?.forEach { cached ->
+        if (cached.isFile && cached.lastModified() < cutoff) {
+            cached.delete()
+        }
+    }
 }
