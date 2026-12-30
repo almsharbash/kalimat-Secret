@@ -245,7 +245,14 @@ private fun cleanupOldExports(context: Context) {
 
     val cutoff = System.currentTimeMillis() - 24L * 60L * 60L * 1000L
     exportDir.listFiles()?.forEach { cached ->
-        if (cached.isFile && cached.lastModified() < cutoff) {
+        val abandonedDecryptStaging = cached.isFile &&
+            cached.name.startsWith(".") &&
+            cached.name.contains(".decrypt-") &&
+            cached.name.endsWith(".tmp")
+
+        // Staging files are never shared with other apps. If the process was
+        // interrupted during decryption, remove the leftover plaintext on startup.
+        if (abandonedDecryptStaging || (cached.isFile && cached.lastModified() < cutoff)) {
             cached.delete()
         }
     }
