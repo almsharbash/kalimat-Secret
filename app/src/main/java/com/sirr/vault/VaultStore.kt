@@ -2,6 +2,7 @@ package com.sirr.vault
 
 import android.content.Context
 import java.io.File
+import java.io.InputStream
 
 class VaultStore(context: Context) {
     private val root = File(context.filesDir, "private_vault").apply { mkdirs() }
@@ -9,15 +10,14 @@ class VaultStore(context: Context) {
 
     fun hasPassword(): Boolean = marker.exists()
 
-    /**
-     * Password arrays passed to this store are treated as short-lived secrets
-     * and are cleared before the method returns.
-     */
     fun setPassword(password: CharArray) {
         try {
             require(password.size >= 6) { "استخدم 6 أحرف أو أرقام على الأقل" }
             val check = VaultCrypto.encrypt("SIRR-VAULT-OK".toByteArray(), password)
-            marker.writeBytes(check)
+            val temp = File(root, ".password-check.tmp")
+            temp.writeBytes(check)
+            if (marker.exists()) marker.delete()
+            check(temp.renameTo(marker)) { "تعذر حفظ إعداد كلمة المرور" }
         } finally {
             password.fill('\u0000')
         }
@@ -31,13 +31,21 @@ class VaultStore(context: Context) {
         password.fill('\u0000')
     }
 
-    fun importFile(displayName: String, bytes: ByteArray, password: CharArray): String {
+    /** Streams the selected document directly into encrypted vault storage. */
+    fun importFile(displayName: String, input: InputStream, password: CharArray): String {
+        val safe = displayName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(80)
+            .ifBlank { "private_file" }
+        val id = "${System.currentTimeMillis()}_${safe}.svault"
+        val target = File(root, id)
+        val temp = File(root, "$id.tmp")
         try {
-            val safe = displayName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(80)
-                .ifBlank { "private_file" }
-            val id = "${System.currentTimeMillis()}_${safe}.svault"
-            VaultCrypto.saveEncrypted(bytes, File(root, id), password)
+            VaultCrypto.saveEncrypted(input, temp, password)
+            check(temp.renameTo(target)) { "تعذر تثبيت الملف المشفر داخل الخزنة" }
             return id
+        } catch (e: Exception) {
+            temp.delete()
+            target.delete()
+            throw e
         } finally {
             password.fill('\u0000')
         }
@@ -53,12 +61,14 @@ class VaultStore(context: Context) {
         }
     }
 
-    fun exportBytes(file: File, password: CharArray): ByteArray {
+    /** Writes authenticated plaintext to a caller-owned temporary export file. */
+    fun exportToFile(file: File, target: File, password: CharArray) {
         try {
             require(file.parentFile?.canonicalFile == root.canonicalFile && file.isFile) {
                 "الملف غير موجود داخل الخزنة"
             }
-            return VaultCrypto.readEncrypted(file, password)
+            target.parentFile?.mkdirs()
+            VaultCrypto.decryptToFile(file, target, password)
         } finally {
             password.fill('\u0000')
         }
