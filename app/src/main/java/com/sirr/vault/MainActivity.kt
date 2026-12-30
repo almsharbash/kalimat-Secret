@@ -56,7 +56,7 @@ private fun SirrApp(store: VaultStore) {
     }
 
     fun lockSession() {
-        sessionPasswordState.value?.fill('\\u0000')
+        sessionPasswordState.value?.fill('\u0000')
         sessionPasswordState.value = null
         passwordState.value = ""
     }
@@ -127,7 +127,7 @@ private fun SirrApp(store: VaultStore) {
                                         sessionPassword = chars
                                         message = "تم فتح الخزنة"
                                     } else {
-                                        chars.fill('\\u0000')
+                                        chars.fill('\u0000')
                                         message = "كلمة المرور غير صحيحة"
                                     }
                                 } else {
@@ -136,7 +136,7 @@ private fun SirrApp(store: VaultStore) {
                                     message = "تم إنشاء الخزنة"
                                 }
                             } catch (e: Exception) {
-                                chars.fill('\\u0000')
+                                chars.fill('\u0000')
                                 message = e.message ?: "تعذر إنشاء كلمة المرور"
                             } finally {
                                 password = ""
