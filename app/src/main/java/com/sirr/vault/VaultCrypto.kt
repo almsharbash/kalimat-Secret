@@ -142,7 +142,6 @@ object VaultCrypto {
             check(!target.exists()) { "ملف التصدير موجود بالفعل" }
             check(staging.renameTo(target)) { "تعذر إنهاء ملف التصدير" }
         } catch (e: Exception) {
-            target.delete()
             throw e
         } finally {
             staging.delete()
