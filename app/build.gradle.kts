@@ -10,8 +10,29 @@ android {
         applicationId = "com.sirr.vault"
         minSdk = 23
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+    // Optional stable signing key. Configure all four SIRR_* environment variables
+    // in CI; never embed signing passwords in the repository.
+    signingConfigs {
+        getByName("debug") {
+            val keystorePath = System.getenv("SIRR_KEYSTORE")
+            val storePass = System.getenv("SIRR_STORE_PASSWORD")
+            val alias = System.getenv("SIRR_KEY_ALIAS")
+            val keyPass = System.getenv("SIRR_KEY_PASSWORD")
+            if (!keystorePath.isNullOrBlank() &&
+                !storePass.isNullOrBlank() &&
+                !alias.isNullOrBlank() &&
+                !keyPass.isNullOrBlank()
+            ) {
+                storeFile = file(keystorePath)
+                storePassword = storePass
+                keyAlias = alias
+                keyPassword = keyPass
+            }
+        }
     }
     buildFeatures { compose = true }
     compileOptions {
@@ -31,4 +52,6 @@ dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }
