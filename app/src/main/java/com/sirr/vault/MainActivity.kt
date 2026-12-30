@@ -174,13 +174,23 @@ private fun SirrApp(store: VaultStore) {
                             sessionPassword?.fill('\u0000')
                             sessionPassword = null
                             password = ""
+                            // Disable only the launcher alias. Keep the application,
+                            // widget receiver and transparent gate enabled for widget access.
                             context.packageManager.setComponentEnabledSetting(
                                 launcherComponent,
                                 PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                                PackageManager.DONT_KILL_APP
+                                0
                             )
-                            message = "تم إخفاء التطبيق وتسجيل الخروج. للاستدعاء استخدم الأداة الشفافة وانقر سبع مرات."
-                            (context as? ComponentActivity)?.finish()
+                            val launcherState = context.packageManager
+                                .getComponentEnabledSetting(launcherComponent)
+                            message = if (
+                                launcherState == PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+                            ) {
+                                "تم قفل الخزنة وتعطيل أيقونة درج التطبيقات."
+                            } else {
+                                "تعذر تأكيد إخفاء أيقونة التطبيق."
+                            }
+                            (context as? ComponentActivity)?.finishAndRemoveTask()
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
