@@ -92,19 +92,26 @@ private fun SirrApp(store: VaultStore) {
                     Button(
                         onClick = {
                             val chars = password.toCharArray()
-                            if (store.hasPassword()) {
-                                if (store.verifyPassword(chars)) {
-                                    sessionPassword = chars
-                                    message = "تم فتح الخزنة"
-                                } else message = "كلمة المرور غير صحيحة"
-                            } else {
-                                try {
-                                    store.setPassword(chars)
+                            try {
+                                if (store.hasPassword()) {
+                                    if (store.verifyPassword(chars.copyOf())) {
+                                        sessionPassword = chars
+                                        message = "تم فتح الخزنة"
+                                    } else {
+                                        chars.fill('\\u0000')
+                                        message = "كلمة المرور غير صحيحة"
+                                    }
+                                } else {
+                                    store.setPassword(chars.copyOf())
                                     sessionPassword = chars
                                     message = "تم إنشاء الخزنة"
-                                } catch (e: Exception) { message = e.message ?: "تعذر إنشاء كلمة المرور" }
+                                }
+                            } catch (e: Exception) {
+                                chars.fill('\\u0000')
+                                message = e.message ?: "تعذر إنشاء كلمة المرور"
+                            } finally {
+                                password = ""
                             }
-                            password = ""
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) { Text(if (store.hasPassword()) "فتح الخزنة" else "إنشاء الخزنة") }
