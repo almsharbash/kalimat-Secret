@@ -47,8 +47,8 @@ private fun SirrApp(store: VaultStore) {
     var sessionPassword by sessionPasswordState
     var message by remember { mutableStateOf("") }
     var refresh by remember { mutableIntStateOf(0) }
-    var pickerOpen by remember { mutableStateOf(false) }
-    val pickerOpenState = rememberUpdatedState(pickerOpen)
+    val pickerOpenState = remember { mutableStateOf(false) }
+    var pickerOpen by pickerOpenState
     val context = androidx.compose.ui.platform.LocalContext.current
     val activity = context as ComponentActivity
     val launcherComponent = remember(context) {
