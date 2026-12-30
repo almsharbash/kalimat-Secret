@@ -176,19 +176,29 @@ private fun SirrApp(store: VaultStore) {
                             password = ""
                             // Disable only the launcher alias. Keep the application,
                             // widget receiver and transparent gate enabled for widget access.
-                            context.packageManager.setComponentEnabledSetting(
+                            val packageManager = context.packageManager
+                            packageManager.setComponentEnabledSetting(
                                 launcherComponent,
-                                PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                                0
+                                PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER,
+                                PackageManager.DONT_KILL_APP
                             )
-                            val launcherState = context.packageManager
-                                .getComponentEnabledSetting(launcherComponent)
-                            message = if (
-                                launcherState == PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-                            ) {
-                                "تم قفل الخزنة وتعطيل أيقونة درج التطبيقات."
+                            val launcherState =
+                                packageManager.getComponentEnabledSetting(launcherComponent)
+                            val launcherIntent = Intent(Intent.ACTION_MAIN).apply {
+                                addCategory(Intent.CATEGORY_LAUNCHER)
+                                setPackage(context.packageName)
+                            }
+                            val remainingLauncherEntries =
+                                packageManager.queryIntentActivities(launcherIntent, 0)
+                            val hidden = launcherState ==
+                                PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER &&
+                                remainingLauncherEntries.none {
+                                    it.activityInfo.name == launcherComponent.className
+                                }
+                            message = if (hidden) {
+                                "تم قفل الخزنة وتعطيل مدخل الأيقونة من قائمة التشغيل."
                             } else {
-                                "تعذر تأكيد إخفاء أيقونة التطبيق."
+                                "تعذر تأكيد إزالة مدخل الأيقونة؛ بقي مدخل تشغيل مسجل."
                             }
                             (context as? ComponentActivity)?.finishAndRemoveTask()
                         },
