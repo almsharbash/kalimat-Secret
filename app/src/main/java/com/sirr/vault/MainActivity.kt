@@ -25,6 +25,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.layout.ContentScale
 import android.graphics.BitmapFactory
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
 import android.media.ThumbnailUtils
 import android.provider.MediaStore
 import androidx.compose.foundation.lazy.LazyColumn
@@ -604,6 +606,10 @@ private fun FullscreenPreviewDialog(file: File, name: String, onDismiss: () -> U
     val textTypes = setOf("txt", "csv", "json", "xml", "log", "md")
     var textContent by remember(file.absolutePath) { mutableStateOf<String?>(null) }
     var textFailed by remember(file.absolutePath) { mutableStateOf(false) }
+    var pdfBitmap by remember(file.absolutePath) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var pdfPage by remember(file.absolutePath) { mutableIntStateOf(0) }
+    var pdfPageCount by remember(file.absolutePath) { mutableIntStateOf(0) }
+    var pdfFailed by remember(file.absolutePath) { mutableStateOf(false) }
 
     LaunchedEffect(file.absolutePath) {
         if (extension in textTypes) {
@@ -612,6 +618,45 @@ private fun FullscreenPreviewDialog(file: File, name: String, onDismiss: () -> U
             }
             textContent = result.getOrNull()
             textFailed = result.isFailure
+        }
+    }
+
+    LaunchedEffect(file.absolutePath, pdfPage) {
+        if (extension == "pdf") {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
+                        PdfRenderer(descriptor).use { renderer ->
+                            require(renderer.pageCount > 0) { "ملف PDF لا يحتوي صفحات" }
+                            val index = pdfPage.coerceIn(0, renderer.pageCount - 1)
+                            renderer.openPage(index).use { page ->
+                                val targetWidth = 1400
+                                val targetHeight = (targetWidth.toFloat() * page.height / page.width).toInt().coerceAtLeast(1)
+                                val bitmap = android.graphics.Bitmap.createBitmap(
+                                    targetWidth, targetHeight, android.graphics.Bitmap.Config.ARGB_8888
+                                )
+                                bitmap.eraseColor(android.graphics.Color.WHITE)
+                                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                Triple(bitmap, renderer.pageCount, index)
+                            }
+                        }
+                    }
+                }
+            }
+            result.fold(
+                { (bitmap, count, index) ->
+                    pdfBitmap?.recycle()
+                    pdfBitmap = bitmap
+                    pdfPageCount = count
+                    pdfPage = index
+                    pdfFailed = false
+                },
+                {
+                    pdfFailed = true
+                    pdfBitmap?.recycle()
+                    pdfBitmap = null
+                }
+            )
         }
     }
 
@@ -651,6 +696,46 @@ private fun FullscreenPreviewDialog(file: File, name: String, onDismiss: () -> U
                             textContent == null -> CircularProgressIndicator()
                             else -> LazyColumn(Modifier.fillMaxSize().padding(16.dp)) {
                                 item { Text(textContent!!, color = androidx.compose.ui.graphics.Color(0xFFEAF2FF)) }
+                            }
+                        }
+                        extension == "pdf" -> Column(
+                            Modifier.fillMaxSize(),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                when {
+                                    pdfFailed -> Text(
+                                        "تعذرت معاينة ملف PDF. قد يكون الملف تالفاً أو محمياً.",
+                                        color = androidx.compose.ui.graphics.Color.White
+                                    )
+                                    pdfBitmap == null -> CircularProgressIndicator()
+                                    else -> Image(
+                                        bitmap = pdfBitmap!!.asImageBitmap(),
+                                        contentDescription = "صفحة PDF ${pdfPage + 1}",
+                                        modifier = Modifier.fillMaxSize().padding(8.dp),
+                                        contentScale = ContentScale.Fit
+                                    )
+                                }
+                            }
+                            if (pdfPageCount > 0) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(12.dp),
+                                    horizontalArrangement = Arrangement.SpaceEvenly,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { pdfPage = (pdfPage - 1).coerceAtLeast(0) },
+                                        enabled = pdfPage > 0
+                                    ) { Text("السابقة") }
+                                    Text(
+                                        "صفحة ${pdfPage + 1} من $pdfPageCount",
+                                        color = androidx.compose.ui.graphics.Color.White
+                                    )
+                                    OutlinedButton(
+                                        onClick = { pdfPage = (pdfPage + 1).coerceAtMost(pdfPageCount - 1) },
+                                        enabled = pdfPage < pdfPageCount - 1
+                                    ) { Text("التالية") }
+                                }
                             }
                         }
                         else -> Column(
