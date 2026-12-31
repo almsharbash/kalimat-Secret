@@ -161,9 +161,15 @@ private fun SirrApp(store: VaultStore) {
     }
 
     MaterialTheme(colorScheme = darkColorScheme(
-        primary = androidx.compose.ui.graphics.Color(0xFF4D9DFF),
-        background = androidx.compose.ui.graphics.Color(0xFF071426),
-        surface = androidx.compose.ui.graphics.Color(0xFF10243D)
+        primary = androidx.compose.ui.graphics.Color(0xFF36A9FF),
+        onPrimary = androidx.compose.ui.graphics.Color(0xFFFFFFFF),
+        secondary = androidx.compose.ui.graphics.Color(0xFF27D5F2),
+        tertiary = androidx.compose.ui.graphics.Color(0xFF21C987),
+        background = androidx.compose.ui.graphics.Color(0xFF050F22),
+        surface = androidx.compose.ui.graphics.Color(0xFF10264A),
+        surfaceVariant = androidx.compose.ui.graphics.Color(0xFF173765),
+        onSurface = androidx.compose.ui.graphics.Color(0xFFF3F7FF),
+        onSurfaceVariant = androidx.compose.ui.graphics.Color(0xFFB9C9E5)
     )) {
         Scaffold(topBar = {
             CenterAlignedTopAppBar(title = { Text("الأدوات") })
@@ -240,6 +246,74 @@ private fun SirrApp(store: VaultStore) {
                     Text("حفظ محلي دون تشفير • كلمة المرور لقفل الدخول فقط", style = MaterialTheme.typography.bodySmall)
                 } else {
                     val all = remember(refresh) { store.listFiles() }
+                    val usedBytes = all.sumOf { it.length() }
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(
+                            containerColor = androidx.compose.ui.graphics.Color(0xFF102B58)
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.Security,
+                                contentDescription = null,
+                                modifier = Modifier.size(58.dp),
+                                tint = androidx.compose.ui.graphics.Color(0xFF48C9FF)
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(
+                                    "خزنتك الآمنة",
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    color = androidx.compose.ui.graphics.Color.White
+                                )
+                                Text(
+                                    "كل ملفاتك في مكان واحد",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = androidx.compose.ui.graphics.Color(0xFF65CFFF)
+                                )
+                                Text(
+                                    "Sirr  •  مساحة خاصة على جهازك",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(
+                            containerColor = androidx.compose.ui.graphics.Color(0xFF142F5D)
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(Icons.Default.Folder, null, tint = androidx.compose.ui.graphics.Color(0xFFFFC247))
+                                Text("العناصر المحفوظة", style = MaterialTheme.typography.labelMedium)
+                                Text("${all.size} ملف", style = MaterialTheme.typography.titleLarge)
+                            }
+                            Box(Modifier.width(1.dp).height(48.dp)) {
+                                androidx.compose.foundation.background(
+                                    androidx.compose.ui.graphics.Color(0xFF4A8BCB)
+                                )
+                            }
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(Icons.Default.Storage, null, tint = androidx.compose.ui.graphics.Color(0xFF35C9F5))
+                                Text("المساحة المستخدمة", style = MaterialTheme.typography.labelMedium)
+                                Text(
+                                    android.text.format.Formatter.formatShortFileSize(context, usedBytes),
+                                    style = MaterialTheme.typography.titleLarge
+                                )
+                            }
+                        }
+                    }
                     Button(
                         onClick = {
                             pickerOpen = true
@@ -258,25 +332,6 @@ private fun SirrApp(store: VaultStore) {
                         }
                         OutlinedButton(onClick = { backupRestore.launch(arrayOf("application/zip", "application/octet-stream")) }, enabled = !busy, modifier = Modifier.weight(1f)) {
                             Icon(Icons.Default.Restore, null); Spacer(Modifier.width(5.dp)); Text("استعادة")
-                        }
-                    }
-                    Card(modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("ملخص الخزنة", style = MaterialTheme.typography.titleSmall)
-                                Text("العناصر المحفوظة: ${all.size}", style = MaterialTheme.typography.bodyMedium)
-                            }
-                            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("المساحة المستخدمة", style = MaterialTheme.typography.labelSmall)
-                                Text(
-                                    android.text.format.Formatter.formatShortFileSize(context, all.sumOf { it.length() }),
-                                    style = MaterialTheme.typography.titleSmall
-                                )
-                            }
                         }
                     }
                     val categoryCounts = CATEGORIES.map { (_, categoryExtensions) ->
