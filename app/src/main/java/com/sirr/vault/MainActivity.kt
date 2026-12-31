@@ -176,14 +176,16 @@ private fun SirrApp(store: VaultStore) {
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
-                        Text(
-                            "Yasser-ALhussen",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.primary
+                        Icon(
+                            Icons.Default.Security,
+                            contentDescription = null,
+                            modifier = Modifier.size(72.dp),
+                            tint = MaterialTheme.colorScheme.primary
                         )
-                        Text("Daraa.sh.s", style = MaterialTheme.typography.bodyMedium)
-                        Text("kalimat2026go@gmail.com", style = MaterialTheme.typography.bodySmall)
-                        Text("@2027", style = MaterialTheme.typography.bodySmall)
+                        Text("Sirr", style = MaterialTheme.typography.headlineMedium,
+                            color = MaterialTheme.colorScheme.primary)
+                        Text("خزنتك الآمنة في مكان واحد",
+                            style = MaterialTheme.typography.titleMedium)
                     }
                     Icon(Icons.Default.Lock, null, Modifier.size(52.dp).align(Alignment.CenterHorizontally))
                     Text(
