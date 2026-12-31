@@ -223,9 +223,19 @@ private fun SirrApp(store: VaultStore) {
                             }
                         }
                     }
+                    val categoryCounts = CATEGORIES.map { (_, categoryExtensions) ->
+                        if (categoryExtensions.isEmpty()) all.size
+                        else all.count { file ->
+                            store.displayName(file).substringAfterLast('.', "").lowercase() in categoryExtensions
+                        }
+                    }
                     ScrollableTabRow(selectedTabIndex = tab, edgePadding = 0.dp) {
                         CATEGORIES.forEachIndexed { i, c ->
-                            Tab(selected = tab == i, onClick = { tab = i }, text = { Text(c.first) })
+                            Tab(
+                                selected = tab == i,
+                                onClick = { tab = i },
+                                text = { Text("${c.first} (${categoryCounts[i]})") }
+                            )
                         }
                     }
                     OutlinedTextField(query, { query = it }, label = { Text("بحث") },
