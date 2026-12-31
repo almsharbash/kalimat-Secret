@@ -257,7 +257,36 @@ private fun SirrApp(store: VaultStore) {
                     }
                     if (files.isEmpty()) {
                         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            Text("لا توجد ملفات")
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    if (query.isNotBlank()) Icons.Default.SearchOff else Icons.Default.FolderOpen,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(40.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    when {
+                                        query.isNotBlank() -> "لا توجد نتائج تطابق «" + query + "»"
+                                        tab != 0 -> "لا توجد ملفات في قسم " + CATEGORIES[tab].first
+                                        else -> "الخزنة فارغة"
+                                    },
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                                Text(
+                                    if (query.isNotBlank()) "جرّب كلمة بحث أخرى أو امسح البحث"
+                                    else "أضف ملفاتك لتظهر هنا بعد حفظها بأمان",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                if (query.isNotBlank()) {
+                                    TextButton(onClick = { query = "" }) {
+                                        Text("مسح البحث")
+                                    }
+                                }
+                            }
                         }
                     } else {
                         LazyColumn(Modifier.weight(1f)) {
