@@ -300,11 +300,11 @@ private fun SirrApp(store: VaultStore) {
                                 Text("العناصر المحفوظة", style = MaterialTheme.typography.labelMedium)
                                 Text("${all.size} ملف", style = MaterialTheme.typography.titleLarge)
                             }
-                            Box(Modifier.width(1.dp).height(48.dp)) {
-                                Modifier.background(
+                            Box(
+                                Modifier.width(1.dp).height(48.dp).background(
                                     androidx.compose.ui.graphics.Color(0xFF4A8BCB)
                                 )
-                            }
+                            )
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Icon(Icons.Default.Storage, null, tint = androidx.compose.ui.graphics.Color(0xFF35C9F5))
                                 Text("المساحة المستخدمة", style = MaterialTheme.typography.labelMedium)
