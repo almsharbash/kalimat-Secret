@@ -147,36 +147,47 @@ class VaultStore(context: Context) {
         }
     }
 
-    /** Restores a portable backup. Unsafe paths and non-vault entries are ignored. */
+    /**
+     * Restores a portable backup. New files are staged one at a time and tracked;
+     * if the archive is damaged or storage fails, every file created by this
+     * restore operation is removed so the vault is not left half-restored.
+     * Existing vault files are never overwritten or modified.
+     */
     fun restoreBackup(input: InputStream): Int {
-        var restored = 0
-        ZipInputStream(input.buffered()).use { zip ->
-            while (true) {
-                val entry = zip.nextEntry ?: break
-                val name = entry.name
-                if (!entry.isDirectory && name.endsWith(".vault") &&
-                    !name.contains('/') && !name.contains('\\') &&
-                    name != "." && name != "..") {
-                    val target = File(root, UUID.randomUUID().toString() + "_" +
-                        sanitizeName(name.substringAfter('_').removeSuffix(".vault")) + ".vault")
-                    val temp = File(root, target.name + ".tmp")
-                    try {
-                        FileOutputStream(temp).use { output ->
-                            zip.copyTo(output)
-                            output.fd.sync()
+        val restoredFiles = mutableListOf<File>()
+        try {
+            ZipInputStream(input.buffered()).use { zip ->
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    val name = entry.name
+                    if (!entry.isDirectory && name.endsWith(".vault", ignoreCase = false) &&
+                        !name.contains('/') && !name.contains('\\') &&
+                        name != "." && name != "..") {
+                        val originalName = name.substringAfter('_').removeSuffix(".vault")
+                        val target = File(root, UUID.randomUUID().toString() + "_" +
+                            sanitizeName(originalName) + ".vault")
+                        val temp = File(root, target.name + ".tmp")
+                        try {
+                            FileOutputStream(temp).use { output ->
+                                zip.copyTo(output)
+                                output.fd.sync()
+                            }
+                            check(temp.renameTo(target)) { "تعذر استعادة أحد الملفات" }
+                            restoredFiles.add(target)
+                        } catch (e: Exception) {
+                            temp.delete()
+                            target.delete()
+                            throw e
                         }
-                        check(temp.renameTo(target)) { "تعذر استعادة أحد الملفات" }
-                        restored++
-                    } catch (e: Exception) {
-                        temp.delete()
-                        target.delete()
-                        throw e
                     }
+                    zip.closeEntry()
                 }
-                zip.closeEntry()
             }
+            return restoredFiles.size
+        } catch (e: Exception) {
+            restoredFiles.forEach { it.delete() }
+            throw e
         }
-        return restored
     }
 
     fun displayName(file: File): String =
