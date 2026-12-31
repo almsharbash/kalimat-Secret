@@ -85,6 +85,7 @@ private fun SirrApp(store: VaultStore) {
     val scope = rememberCoroutineScope()
     val guard = remember { context.getSharedPreferences("guard", Context.MODE_PRIVATE) }
     var pickerOpen by remember { mutableStateOf(false) }
+    var pendingExportFile by remember { mutableStateOf<File?>(null) }
 
     fun lock() {
         sessionPassword?.fill('\u0000')
@@ -126,6 +127,33 @@ private fun SirrApp(store: VaultStore) {
                 busy = false
                 refresh++
             }
+        }
+    }
+
+    // Export a single stored file through Android's system save-location picker.
+    // The source remains untouched; bytes are streamed instead of loaded into memory.
+    val singleFileExport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
+        val source = pendingExportFile
+        pendingExportFile = null
+        if (uri != null && source != null) {
+            busy = true
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        check(source.isFile && source.name.endsWith(".vault")) { "الملف لم يعد موجوداً داخل الخزنة" }
+                        context.contentResolver.openOutputStream(uri, "wt")?.use { output ->
+                            source.inputStream().buffered().use { input -> input.copyTo(output) }
+                        } ?: error("تعذر فتح مكان الحفظ الذي اخترته")
+                    }
+                }
+                message = result.fold(
+                    { "تم نسخ «${store.displayName(source)}» إلى المكان الذي اخترته. بقي الأصل داخل الخزنة." },
+                    { "تعذر نسخ الملف: ${it.message ?: "خطأ غير معروف"}" }
+                )
+                busy = false
+            }
+        } else if (source != null) {
+            message = "أُلغيت عملية النسخ؛ لم يتغير الملف الأصلي."
         }
     }
 
@@ -419,6 +447,10 @@ private fun SirrApp(store: VaultStore) {
                                     file = file,
                                     name = store.displayName(file),
                                     onOpen = { previewFile = file },
+                                    onExport = {
+                                        pendingExportFile = file
+                                        singleFileExport.launch(store.displayName(file))
+                                    },
                                     onDelete = {
                                         if (store.remove(file)) {
                                             message = "تم حذف الملف"
@@ -486,7 +518,7 @@ private fun SirrApp(store: VaultStore) {
 }
 
 @Composable
-private fun VaultFileTile(file: File, name: String, onOpen: () -> Unit, onDelete: () -> Unit) {
+private fun VaultFileTile(file: File, name: String, onOpen: () -> Unit, onExport: () -> Unit, onDelete: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val extension = name.substringAfterLast('.', "").lowercase()
     val isImage = extension in setOf("jpg", "jpeg", "png", "gif", "webp", "heic")
@@ -550,6 +582,15 @@ private fun VaultFileTile(file: File, name: String, onOpen: () -> Unit, onDelete
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            TextButton(
+                onClick = onExport,
+                enabled = true,
+                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp)
+            ) {
+                Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(5.dp))
+                Text("نسخ إلى الهاتف")
+            }
         }
     }
 }
