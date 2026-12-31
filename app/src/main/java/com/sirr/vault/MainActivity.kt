@@ -114,6 +114,43 @@ private fun SirrApp(store: VaultStore) {
         }
     }
 
+    val backupSave = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) {
+            busy = true
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val temp = File(context.cacheDir, "sirr-backup-" + UUID.randomUUID().toString() + ".zip")
+                        store.createBackup(temp)
+                        context.contentResolver.openOutputStream(uri)?.use { output ->
+                            temp.inputStream().use { it.copyTo(output) }
+                        } ?: error("تعذر فتح وجهة النسخ الاحتياطي")
+                        temp.delete()
+                        store.listFiles().size
+                    }
+                }
+                message = result.fold({ "تم إنشاء نسخة احتياطية تضم " + it + " ملف" }, { "فشل إنشاء النسخة: " + it.message })
+                busy = false
+            }
+        }
+    }
+    val backupRestore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            busy = true
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(uri)?.use { store.restoreBackup(it) }
+                            ?: error("تعذر قراءة ملف النسخة الاحتياطية")
+                    }
+                }
+                message = result.fold({ "تمت استعادة " + it + " ملف" }, { "فشلت الاستعادة: " + it.message })
+                busy = false
+                refresh++
+            }
+        }
+    }
+
     MaterialTheme(colorScheme = darkColorScheme(
         primary = androidx.compose.ui.graphics.Color(0xFF4D9DFF),
         background = androidx.compose.ui.graphics.Color(0xFF071426),
@@ -189,7 +226,7 @@ private fun SirrApp(store: VaultStore) {
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) { Text(if (store.hasPassword()) "فتح الخزنة" else "إنشاء الخزنة") }
-                    Text("تشفير محلي • لا يتطلب اتصالاً بالإنترنت", style = MaterialTheme.typography.bodySmall)
+                    Text("حفظ محلي دون تشفير • كلمة المرور لقفل الدخول فقط", style = MaterialTheme.typography.bodySmall)
                 } else {
                     val all = remember(refresh) { store.listFiles() }
                     Button(
@@ -202,7 +239,15 @@ private fun SirrApp(store: VaultStore) {
                     ) {
                         Icon(Icons.Default.Add, null)
                         Spacer(Modifier.width(8.dp))
-                        Text(if (busy) "جارٍ التشفير…" else "إضافة ملفات")
+                        Text(if (busy) "جارٍ الحفظ…" else "إضافة ملفات")
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { backupSave.launch("Sirr-backup.zip") }, enabled = !busy, modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Default.Backup, null); Spacer(Modifier.width(5.dp)); Text("نسخ احتياطي")
+                        }
+                        OutlinedButton(onClick = { backupRestore.launch(arrayOf("application/zip", "application/octet-stream")) }, enabled = !busy, modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Default.Restore, null); Spacer(Modifier.width(5.dp)); Text("استعادة")
+                        }
                     }
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Row(
