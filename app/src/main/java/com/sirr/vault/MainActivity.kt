@@ -5,7 +5,7 @@ import android.content.Context
 import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.appwidget.AppWidgetManager
-import android.view.WindowManager
+import android.widget.VideoView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import android.net.Uri
@@ -18,6 +18,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.layout.ContentScale
 import android.graphics.BitmapFactory
 import android.media.ThumbnailUtils
@@ -44,8 +47,7 @@ import java.util.UUID
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // No screenshots and no vault preview in Recents.
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        // Screenshots are allowed for user feedback and troubleshooting.
         cleanupOldExports(this)
         val store = VaultStore(this)
         setContent { SirrApp(store) }
@@ -77,6 +79,7 @@ private fun SirrApp(store: VaultStore) {
     var query by remember { mutableStateOf("") }
     var sort by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
+    var previewFile by remember { mutableStateOf<File?>(null) }
     val scope = rememberCoroutineScope()
     val guard = remember { context.getSharedPreferences("guard", Context.MODE_PRIVATE) }
     var pickerOpen by remember { mutableStateOf(false) }
@@ -412,25 +415,7 @@ private fun SirrApp(store: VaultStore) {
                                 VaultFileTile(
                                     file = file,
                                     name = store.displayName(file),
-                                    onOpen = {
-                                        try {
-                                            val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
-                                            cleanupOldExports(context)
-                                            val out = File(exportDir, "${UUID.randomUUID()}_${store.displayName(file)}")
-                                            store.exportToFile(file, out, sessionPassword!!.copyOf())
-                                            val uri = androidx.core.content.FileProvider.getUriForFile(
-                                                context, context.packageName + ".provider", out
-                                            )
-                                            val intent = Intent(Intent.ACTION_VIEW).apply {
-                                                setDataAndType(uri, android.webkit.MimeTypeMap.getSingleton()
-                                                    .getMimeTypeFromExtension(out.extension.lowercase()) ?: "*/*")
-                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                            }
-                                            context.startActivity(Intent.createChooser(intent, "فتح الملف"))
-                                        } catch (e: Exception) {
-                                            message = "تعذر فتح الملف: ${e.message}"
-                                        }
-                                    },
+                                    onOpen = { previewFile = file },
                                     onDelete = {
                                         if (store.remove(file)) {
                                             message = "تم حذف الملف"
@@ -487,6 +472,14 @@ private fun SirrApp(store: VaultStore) {
             }
         }
     }
+    previewFile?.let { selected ->
+        FullscreenPreviewDialog(
+            file = selected,
+            name = store.displayName(selected),
+            onDismiss = { previewFile = null }
+        )
+    }
+
 }
 
 @Composable
@@ -554,6 +547,81 @@ private fun VaultFileTile(file: File, name: String, onOpen: () -> Unit, onDelete
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+    }
+}
+
+
+@Composable
+private fun FullscreenPreviewDialog(file: File, name: String, onDismiss: () -> Unit) {
+    val extension = name.substringAfterLast('.', "").lowercase()
+    val imageTypes = setOf("jpg", "jpeg", "png", "webp", "bmp")
+    val videoTypes = setOf("mp4", "mkv", "mov", "3gp", "webm")
+    val textTypes = setOf("txt", "csv", "json", "xml", "log", "md")
+    var textContent by remember(file.absolutePath) { mutableStateOf<String?>(null) }
+    var textFailed by remember(file.absolutePath) { mutableStateOf(false) }
+
+    LaunchedEffect(file.absolutePath) {
+        if (extension in textTypes) {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { file.inputStream().bufferedReader().use { it.readText().take(1000000) } }
+            }
+            textContent = result.getOrNull()
+            textFailed = result.isFailure
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    ) {
+        Surface(Modifier.fillMaxSize(), color = androidx.compose.ui.graphics.Color(0xFF030914)) {
+            Column(Modifier.fillMaxSize()) {
+                Row(
+                    Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Color(0xFF10264A)).padding(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, "إغلاق المعاينة") }
+                    Text(name, Modifier.weight(1f), maxLines = 1, color = androidx.compose.ui.graphics.Color.White)
+                    TextButton(onClick = onDismiss) { Text("تم") }
+                }
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    when {
+                        extension in imageTypes -> {
+                            val bitmap = remember(file.absolutePath, file.lastModified()) {
+                                BitmapFactory.decodeFile(file.absolutePath)
+                            }
+                            if (bitmap != null) Image(
+                                bitmap.asImageBitmap(), name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit
+                            ) else Text("تعذر عرض الصورة", color = androidx.compose.ui.graphics.Color.White)
+                        }
+                        extension in videoTypes -> AndroidView(
+                            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+                            factory = { ctx -> VideoView(ctx).apply {
+                                setVideoPath(file.absolutePath)
+                                setOnPreparedListener { it.isLooping = false; start() }
+                            } }
+                        )
+                        extension in textTypes -> when {
+                            textFailed -> Text("تعذرت قراءة الملف النصي", color = androidx.compose.ui.graphics.Color.White)
+                            textContent == null -> CircularProgressIndicator()
+                            else -> LazyColumn(Modifier.fillMaxSize().padding(16.dp)) {
+                                item { Text(textContent!!, color = androidx.compose.ui.graphics.Color(0xFFEAF2FF)) }
+                            }
+                        }
+                        else -> Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(Icons.Default.InsertDriveFile, null, Modifier.size(72.dp),
+                                tint = androidx.compose.ui.graphics.Color(0xFF48C9FF))
+                            Text(name, color = androidx.compose.ui.graphics.Color.White)
+                            Text("لا تتوفر معاينة داخلية لهذا النوع حالياً.",
+                                color = androidx.compose.ui.graphics.Color(0xFFB9C9E5))
+                        }
+                    }
+                }
+            }
         }
     }
 }
