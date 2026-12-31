@@ -127,6 +127,20 @@ private fun SirrApp(store: VaultStore) {
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 if (sessionPassword == null) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            "Yasser-ALhussen",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text("Daraa.sh.s", style = MaterialTheme.typography.bodyMedium)
+                        Text("kalimat2026go@gmail.com", style = MaterialTheme.typography.bodySmall)
+                        Text("@2027", style = MaterialTheme.typography.bodySmall)
+                    }
                     Icon(Icons.Default.Lock, null, Modifier.size(52.dp).align(Alignment.CenterHorizontally))
                     Text(
                         if (store.hasPassword()) "أدخل كلمة المرور لفتح الخزنة" else "أنشئ كلمة مرور الخزنة",
