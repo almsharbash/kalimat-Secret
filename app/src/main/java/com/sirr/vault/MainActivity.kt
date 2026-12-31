@@ -12,6 +12,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import android.net.Uri
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
+import androidx.documentfile.provider.DocumentFile
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -93,6 +94,8 @@ private fun SirrApp(store: VaultStore) {
     val scope = rememberCoroutineScope()
     val guard = remember { context.getSharedPreferences("guard", Context.MODE_PRIVATE) }
     var pickerOpen by remember { mutableStateOf(false) }
+    var externalRootUri by remember { mutableStateOf<Uri?>(null) }
+    var externalBrowserOpen by remember { mutableStateOf(false) }
     var pendingExportFile by remember { mutableStateOf<File?>(null) }
     var selectionMode by remember { mutableStateOf(false) }
     var selectedFiles by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -111,6 +114,15 @@ private fun SirrApp(store: VaultStore) {
         }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
+    }
+
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        pickerOpen = false
+        if (uri != null) {
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+            externalRootUri = uri
+            externalBrowserOpen = true
+        }
     }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
@@ -403,6 +415,11 @@ private fun SirrApp(store: VaultStore) {
                         Spacer(Modifier.width(8.dp))
                         Text(if (busy) "جارٍ الحفظ…" else "إضافة ملفات")
                     }
+                    OutlinedButton(onClick = { pickerOpen = true; folderPicker.launch(externalRootUri) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Default.FolderOpen, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("تصفح ملفات الهاتف وبطاقة الذاكرة")
+                    }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { backupSave.launch("Sirr-backup.zip") }, enabled = !busy, modifier = Modifier.weight(1f)) {
                             Icon(Icons.Default.Backup, null); Spacer(Modifier.width(5.dp)); Text("نسخ احتياطي")
@@ -564,6 +581,33 @@ private fun SirrApp(store: VaultStore) {
             }
         }
     }
+    if (externalBrowserOpen && externalRootUri != null && sessionPassword != null) {
+        ExternalFileBrowserDialog(
+            rootUri = externalRootUri!!,
+            onDismiss = { externalBrowserOpen = false },
+            onImport = { document ->
+                val key = sessionPassword?.copyOf()
+                if (key != null) {
+                    busy = true
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) {
+                            runCatching {
+                                val displayName = document.name ?: "private_file"
+                                context.contentResolver.openInputStream(document.uri)?.use { input -> store.importFile(displayName, input, key) }
+                                    ?: error("تعذر قراءة الملف المحدد")
+                                displayName
+                            }
+                        }
+                        key.fill('\\u0000')
+                        message = result.fold({ "تم استيراد الملف «" + it + "» إلى الخزنة دون تغيير محتواه." }, { "تعذر الاستيراد: " + (it.message ?: "خطأ غير معروف") })
+                        busy = false
+                        refresh++
+                    }
+                }
+            }
+        )
+    }
+
     previewFile?.let { selected ->
         FullscreenPreviewDialog(
             file = selected,
@@ -943,6 +987,72 @@ private fun cleanupOldExports(context: Context) {
         // interrupted during decryption, remove the leftover plaintext on startup.
         if (abandonedDecryptStaging || (cached.isFile && cached.lastModified() < cutoff)) {
             cached.delete()
+        }
+    }
+}
+
+
+@Composable
+private fun ExternalFileBrowserDialog(
+    rootUri: Uri,
+    onDismiss: () -> Unit,
+    onImport: (DocumentFile) -> Unit
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val root = remember(rootUri) { DocumentFile.fromTreeUri(context, rootUri) }
+    var currentUri by remember(rootUri) { mutableStateOf(rootUri) }
+    var refresh by remember { mutableIntStateOf(0) }
+    val current = remember(currentUri, refresh) {
+        if (currentUri == rootUri) root else DocumentFile.fromTreeUri(context, currentUri)
+    }
+    val entries = remember(currentUri, refresh) {
+        runCatching { current?.listFiles()?.sortedWith(compareBy<DocumentFile>({ !it.isDirectory }, { it.name?.lowercase() ?: "" })) ?: emptyList() }.getOrDefault(emptyList())
+    }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxWidth().fillMaxHeight(0.88f).padding(12.dp), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
+            Column(Modifier.fillMaxSize().padding(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, "إغلاق") }
+                    Text("متصفح ملفات الجهاز", style = MaterialTheme.typography.titleLarge)
+                }
+                Text(root?.name ?: "ملفات الجهاز", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { currentUri = rootUri; refresh++ }, enabled = currentUri != rootUri) { Text("الجذر") }
+                    Text(" / ")
+                    Text(current?.name ?: "المجلد الحالي", maxLines = 1)
+                }
+                HorizontalDivider()
+                if (entries.isEmpty()) {
+                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("هذا المجلد فارغ أو لا يمكن الوصول إلى محتوياته.") }
+                } else {
+                    LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 6.dp)) {
+                        items(entries, key = { it.uri.toString() }) { entry ->
+                            Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(if (entry.isDirectory) Icons.Default.Folder else Icons.Default.InsertDriveFile, null)
+                                Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+                                    Text(entry.name ?: "بدون اسم", maxLines = 2)
+                                    Text(if (entry.isDirectory) "مجلد" else android.text.format.Formatter.formatShortFileSize(context, entry.length()), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                if (entry.isDirectory) {
+                                    IconButton(onClick = { currentUri = entry.uri; refresh++ }) { Icon(Icons.Default.ChevronRight, "فتح المجلد") }
+                                } else {
+                                    IconButton(onClick = { onImport(entry) }) { Icon(Icons.Default.FileDownload, "استيراد إلى الخزنة") }
+                                }
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    OutlinedButton(onClick = {
+                        val parent = current?.parentFile
+                        currentUri = if (parent != null && parent.uri.toString().startsWith(rootUri.toString())) parent.uri else rootUri
+                        refresh++
+                    }, enabled = currentUri != rootUri) { Text("المجلد السابق") }
+                    TextButton(onClick = { refresh++ }) { Text("تحديث") }
+                }
+                Text("التصفح للقراءة والاستيراد فقط؛ لا تُحذف أو تُعدّل ملفات الهاتف.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }
