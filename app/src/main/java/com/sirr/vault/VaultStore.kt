@@ -2,104 +2,191 @@ package com.sirr.vault
 
 import android.content.Context
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
+import java.security.MessageDigest
+import java.security.SecureRandom
 import java.util.UUID
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 
+/**
+ * Local vault storage. User files are stored byte-for-byte, without encryption.
+ * The password check protects the app entry only; it is not used to transform files.
+ */
 class VaultStore(context: Context) {
     private val root = File(context.filesDir, "private_vault").apply { mkdirs() }
     private val marker = File(root, ".password-check")
+    private val random = SecureRandom()
 
-    fun hasPassword(): Boolean = marker.isFile && marker.length() > 0L
+    fun hasPassword(): Boolean = marker.isFile && marker.length() == 48L
 
     fun setPassword(password: CharArray) {
-        val temp = File(root, ".password-check-" + UUID.randomUUID().toString() + ".tmp")
         try {
             require(password.size >= 6) { "استخدم 6 أحرف أو أرقام على الأقل" }
             check(!marker.exists()) { "إعداد كلمة المرور موجود بالفعل" }
-            val checkBytes = VaultCrypto.encrypt("SIRR-VAULT-OK".toByteArray(), password)
-            try {
-                FileOutputStream(temp).use { output ->
-                    output.write(checkBytes)
-                    output.fd.sync()
-                }
-            } finally {
-                checkBytes.fill(0)
+            val salt = ByteArray(16).also(random::nextBytes)
+            val digest = passwordDigest(password, salt)
+            FileOutputStream(marker).use { output ->
+                output.write(salt)
+                output.write(digest)
+                output.fd.sync()
             }
-            check(temp.renameTo(marker)) { "تعذر حفظ إعداد كلمة المرور" }
+            salt.fill(0)
+            digest.fill(0)
         } finally {
-            temp.delete()
-            password.fill('\u0000')
+            password.fill('\\u0000')
         }
     }
 
     fun verifyPassword(password: CharArray): Boolean {
         return try {
-            if (!hasPassword()) {
-                false
-            } else {
-                val plain = VaultCrypto.readEncrypted(marker, password)
-                try {
-                    plain.contentEquals("SIRR-VAULT-OK".toByteArray())
-                } finally {
-                    plain.fill(0)
-                }
+            if (!hasPassword()) return false
+            val stored = marker.readBytes()
+            val salt = stored.copyOfRange(0, 16)
+            val expected = stored.copyOfRange(16, 48)
+            val actual = passwordDigest(password, salt)
+            try {
+                MessageDigest.isEqual(expected, actual)
+            } finally {
+                stored.fill(0)
+                salt.fill(0)
+                expected.fill(0)
+                actual.fill(0)
             }
         } catch (_: Exception) {
             false
         } finally {
-            password.fill('\u0000')
+            password.fill('\\u0000')
         }
     }
 
-    /** Streams the selected document directly into encrypted vault storage. */
-    fun importFile(displayName: String, input: InputStream, password: CharArray): String {
-        val safe = displayName.replace(Regex("[^\\p{L}\\p{N}._-]"), "_").take(80)
-            .ifBlank { "private_file" }
-        val id = UUID.randomUUID().toString() + "_" + safe + ".svault"
-        val target = File(root, id)
-        val temp = File(root, id + ".tmp")
-        try {
-            VaultCrypto.saveEncrypted(input, temp, password)
-            check(temp.renameTo(target)) { "تعذر تثبيت الملف المشفر داخل الخزنة" }
-            return id
-        } catch (e: Exception) {
-            temp.delete()
-            target.delete()
-            throw e
+    private fun passwordDigest(password: CharArray, salt: ByteArray): ByteArray {
+        val bytes = String(password).toByteArray(Charsets.UTF_8)
+        return try {
+            MessageDigest.getInstance("SHA-256").digest(salt + bytes)
         } finally {
-            password.fill('\u0000')
+            bytes.fill(0)
+        }
+    }
+
+    /** Copies the original bytes directly into the local vault; no encryption. */
+    fun importFile(displayName: String, input: InputStream, password: CharArray): String {
+        try {
+            val safe = sanitizeName(displayName)
+            val id = UUID.randomUUID().toString() + "_" + safe + ".vault"
+            val target = File(root, id)
+            val temp = File(root, id + ".tmp")
+            try {
+                input.use { source ->
+                    FileOutputStream(temp).use { output ->
+                        source.copyTo(output)
+                        output.fd.sync()
+                    }
+                }
+                check(temp.renameTo(target)) { "تعذر حفظ الملف داخل الخزنة" }
+                return id
+            } catch (e: Exception) {
+                temp.delete()
+                target.delete()
+                throw e
+            }
+        } finally {
+            password.fill('\\u0000')
         }
     }
 
     fun listFiles(): List<File> = root.listFiles()
-        ?.filter { it.isFile && it.name.endsWith(".svault") }
+        ?.filter { it.isFile && it.name.endsWith(".vault") }
         ?.sortedByDescending { it.lastModified() } ?: emptyList()
 
     fun remove(file: File): Boolean {
-        // Resolve the complete target path so a symlink cannot pass a
-        // parent-only check and point outside the private vault directory.
         val canonicalRoot = root.canonicalFile
         val canonicalTarget = file.canonicalFile
-        if (canonicalTarget.parentFile != canonicalRoot || !canonicalTarget.isFile) {
-            return false
-        }
+        if (canonicalTarget.parentFile != canonicalRoot || !canonicalTarget.isFile ||
+            !canonicalTarget.name.endsWith(".vault")) return false
         return canonicalTarget.delete()
     }
 
-    /** Writes authenticated plaintext to a caller-owned temporary export file. */
+    /** Copies the original, unencrypted bytes to a caller-owned destination. */
     fun exportToFile(file: File, target: File, password: CharArray) {
         try {
-            require(file.parentFile?.canonicalFile == root.canonicalFile && file.isFile) {
-                "الملف غير موجود داخل الخزنة"
-            }
+            require(isVaultFile(file)) { "الملف غير موجود داخل الخزنة" }
             target.parentFile?.mkdirs()
-            VaultCrypto.decryptToFile(file, target, password)
+            FileInputStream(file).use { input ->
+                FileOutputStream(target).use { output ->
+                    input.copyTo(output)
+                    output.fd.sync()
+                }
+            }
         } finally {
-            password.fill('\u0000')
+            password.fill('\\u0000')
         }
     }
 
+    /** Creates a portable ZIP backup containing the original file bytes and names. */
+    fun createBackup(target: File) {
+        target.parentFile?.mkdirs()
+        val temp = File(target.parentFile, target.name + ".tmp")
+        try {
+            ZipOutputStream(FileOutputStream(temp).buffered()).use { zip ->
+                listFiles().forEach { file ->
+                    val entry = ZipEntry(file.name)
+                    zip.putNextEntry(entry)
+                    FileInputStream(file).use { it.copyTo(zip) }
+                    zip.closeEntry()
+                }
+            }
+            check(temp.renameTo(target)) { "تعذر إكمال ملف النسخة الاحتياطية" }
+        } catch (e: Exception) {
+            temp.delete()
+            throw e
+        }
+    }
+
+    /** Restores a portable backup. Unsafe paths and non-vault entries are ignored. */
+    fun restoreBackup(input: InputStream): Int {
+        var restored = 0
+        ZipInputStream(input.buffered()).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                val name = entry.name
+                if (!entry.isDirectory && name.endsWith(".vault") &&
+                    !name.contains('/') && !name.contains('\\\\') &&
+                    name != "." && name != "..") {
+                    val target = File(root, UUID.randomUUID().toString() + "_" +
+                        sanitizeName(name.substringAfter('_').removeSuffix(".vault")) + ".vault")
+                    val temp = File(root, target.name + ".tmp")
+                    try {
+                        FileOutputStream(temp).use { output ->
+                            zip.copyTo(output)
+                            output.fd.sync()
+                        }
+                        check(temp.renameTo(target)) { "تعذر استعادة أحد الملفات" }
+                        restored++
+                    } catch (e: Exception) {
+                        temp.delete()
+                        target.delete()
+                        throw e
+                    }
+                }
+                zip.closeEntry()
+            }
+        }
+        return restored
+    }
+
     fun displayName(file: File): String =
-        file.name.substringAfter('_').removeSuffix(".svault").replace('_', ' ')
+        file.name.substringAfter('_').removeSuffix(".vault").replace('_', ' ')
+
+    private fun isVaultFile(file: File): Boolean =
+        file.canonicalFile.parentFile == root.canonicalFile &&
+            file.isFile && file.name.endsWith(".vault")
+
+    private fun sanitizeName(name: String): String =
+        name.substringAfterLast('/').substringAfterLast('\\\\')
+            .replace(Regex("[^\\\\p{L}\\\\p{N}._-]"), "_")
+            .take(100).ifBlank { "private_file" }
 }
