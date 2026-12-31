@@ -191,6 +191,7 @@ private fun SirrApp(store: VaultStore) {
                     ) { Text(if (store.hasPassword()) "فتح الخزنة" else "إنشاء الخزنة") }
                     Text("تشفير محلي • لا يتطلب اتصالاً بالإنترنت", style = MaterialTheme.typography.bodySmall)
                 } else {
+                    val all = remember(refresh) { store.listFiles() }
                     Button(
                         onClick = {
                             pickerOpen = true
@@ -203,6 +204,25 @@ private fun SirrApp(store: VaultStore) {
                         Spacer(Modifier.width(8.dp))
                         Text(if (busy) "جارٍ التشفير…" else "إضافة ملفات")
                     }
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("ملخص الخزنة", style = MaterialTheme.typography.titleSmall)
+                                Text("العناصر المحفوظة: ${all.size}", style = MaterialTheme.typography.bodyMedium)
+                            }
+                            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("المساحة المستخدمة", style = MaterialTheme.typography.labelSmall)
+                                Text(
+                                    android.text.format.Formatter.formatShortFileSize(context, all.sumOf { it.length() }),
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                            }
+                        }
+                    }
                     ScrollableTabRow(selectedTabIndex = tab, edgePadding = 0.dp) {
                         CATEGORIES.forEachIndexed { i, c ->
                             Tab(selected = tab == i, onClick = { tab = i }, text = { Text(c.first) })
@@ -213,7 +233,6 @@ private fun SirrApp(store: VaultStore) {
                     TextButton(onClick = { sort = (sort + 1) % 3 }) {
                         Text("الفرز: " + listOf("الأحدث", "الاسم", "الحجم")[sort])
                     }
-                    val all = remember(refresh) { store.listFiles() }
                     val extensions = CATEGORIES[tab].second
                     val files = all.filter {
                         val n = store.displayName(it)
