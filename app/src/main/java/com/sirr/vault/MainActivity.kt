@@ -15,6 +15,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -176,7 +177,7 @@ private fun SirrApp(store: VaultStore) {
         }) { padding ->
             Column(
                 Modifier.fillMaxSize().padding(padding).padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                verticalArrangement = Arrangement.spacedBy(9.dp)
             ) {
                 if (sessionPassword == null) {
                     Column(
@@ -300,7 +301,7 @@ private fun SirrApp(store: VaultStore) {
                                 Text("${all.size} ملف", style = MaterialTheme.typography.titleLarge)
                             }
                             Box(Modifier.width(1.dp).height(48.dp)) {
-                                androidx.compose.foundation.background(
+                                Modifier.background(
                                     androidx.compose.ui.graphics.Color(0xFF4A8BCB)
                                 )
                             }
