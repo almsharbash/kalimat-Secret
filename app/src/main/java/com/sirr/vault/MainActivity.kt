@@ -804,7 +804,7 @@ private fun openStoredFileExternally(context: Context, source: File, displayName
     } catch (e: ActivityNotFoundException) {
         android.widget.Toast.makeText(context, "لا يوجد تطبيق مثبت لفتح هذا النوع من الملفات", android.widget.Toast.LENGTH_LONG).show()
     } catch (e: Exception) {
-        android.widget.Toast.makeText(context, "تعذر فتح الملف: \${e.message ?: "خطأ غير معروف"}", android.widget.Toast.LENGTH_LONG).show()
+        android.widget.Toast.makeText(context, "تعذر فتح الملف: ${e.message ?: "خطأ غير معروف"}", android.widget.Toast.LENGTH_LONG).show()
     }
 }
 
