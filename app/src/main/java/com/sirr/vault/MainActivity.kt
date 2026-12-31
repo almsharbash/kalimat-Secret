@@ -669,6 +669,7 @@ private fun FullscreenPreviewDialog(
     val context = androidx.compose.ui.platform.LocalContext.current
     val extension = name.substringAfterLast('.', "").lowercase()
 
+    val imageTypes = setOf("jpg", "jpeg", "png", "webp", "bmp", "heic")
     val imageIndex = imageFiles.indexOfFirst { it.absolutePath == file.absolutePath }
     var imageScale by remember(file.absolutePath) { mutableFloatStateOf(1f) }
     var imageOffsetX by remember(file.absolutePath) { mutableFloatStateOf(0f) }
