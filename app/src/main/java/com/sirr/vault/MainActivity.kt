@@ -1,6 +1,7 @@
 package com.sirr.vault
 
 import android.content.Intent
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.ComponentName
 import android.content.pm.PackageManager
@@ -9,6 +10,8 @@ import android.widget.VideoView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import android.net.Uri
+import android.webkit.MimeTypeMap
+import androidx.core.content.FileProvider
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -600,6 +603,7 @@ private fun VaultFileTile(file: File, name: String, onOpen: () -> Unit, onExport
 
 @Composable
 private fun FullscreenPreviewDialog(file: File, name: String, onDismiss: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val extension = name.substringAfterLast('.', "").lowercase()
     val imageTypes = setOf("jpg", "jpeg", "png", "webp", "bmp")
     val videoTypes = setOf("mp4", "mkv", "mov", "3gp", "webm")
@@ -618,6 +622,13 @@ private fun FullscreenPreviewDialog(file: File, name: String, onDismiss: () -> U
             }
             textContent = result.getOrNull()
             textFailed = result.isFailure
+        }
+    }
+
+    DisposableEffect(file.absolutePath) {
+        onDispose {
+            pdfBitmap?.recycle()
+            pdfBitmap = null
         }
     }
 
@@ -747,11 +758,53 @@ private fun FullscreenPreviewDialog(file: File, name: String, onDismiss: () -> U
                             Text(name, color = androidx.compose.ui.graphics.Color.White)
                             Text("لا تتوفر معاينة داخلية لهذا النوع حالياً.",
                                 color = androidx.compose.ui.graphics.Color(0xFFB9C9E5))
+                            OutlinedButton(onClick = { openStoredFileExternally(context, file, name) }) {
+                                Icon(Icons.Default.OpenInNew, contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text("فتح بتطبيق آخر")
+                            }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+
+/** Opens a temporary unchanged copy through Android's document viewer. */
+private fun openStoredFileExternally(context: Context, source: File, displayName: String) {
+    try {
+        check(source.isFile && source.name.endsWith(".vault")) { "الملف غير موجود داخل الخزنة" }
+        val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
+        val safeName = displayName.substringAfterLast('/').substringAfterLast('\\')
+            .replace(Regex("[^\\p{L}\\p{N}._-]"), "_").take(120).ifBlank { "document" }
+        val copy = File(exportDir, UUID.randomUUID().toString() + "_" + safeName)
+        source.inputStream().buffered().use { input ->
+            copy.outputStream().buffered().use { output -> input.copyTo(output) }
+        }
+        val extension = safeName.substringAfterLast('.', "").lowercase()
+        val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)
+            ?: when (extension) {
+                "doc" -> "application/msword"
+                "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                "xls" -> "application/vnd.ms-excel"
+                "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                "ppt" -> "application/vnd.ms-powerpoint"
+                "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+                "apk" -> "application/vnd.android.package-archive"
+                else -> "*/*"
+            }
+        val uri = FileProvider.getUriForFile(context, context.packageName + ".provider", copy)
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, mime)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(intent, "فتح الملف باستخدام"))
+    } catch (e: ActivityNotFoundException) {
+        android.widget.Toast.makeText(context, "لا يوجد تطبيق مثبت لفتح هذا النوع من الملفات", android.widget.Toast.LENGTH_LONG).show()
+    } catch (e: Exception) {
+        android.widget.Toast.makeText(context, "تعذر فتح الملف: \${e.message ?: "خطأ غير معروف"}", android.widget.Toast.LENGTH_LONG).show()
     }
 }
 
