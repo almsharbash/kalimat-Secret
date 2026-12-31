@@ -127,12 +127,13 @@ class VaultStore(context: Context) {
     }
 
     /** Creates a portable ZIP backup containing the original file bytes and names. */
-    fun createBackup(target: File) {
+    fun createBackup(target: File, files: List<File> = listFiles()) {
         target.parentFile?.mkdirs()
         val temp = File(target.parentFile, target.name + ".tmp")
         try {
             ZipOutputStream(FileOutputStream(temp).buffered()).use { zip ->
-                listFiles().forEach { file ->
+                files.forEach { file ->
+                    require(isVaultFile(file)) { "توجد ملفات محددة لم تعد موجودة داخل الخزنة" }
                     val entry = ZipEntry(file.name)
                     zip.putNextEntry(entry)
                     FileInputStream(file).use { it.copyTo(zip) }
