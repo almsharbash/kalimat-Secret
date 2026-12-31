@@ -171,12 +171,16 @@ private fun SirrApp(store: VaultStore) {
                 val result = withContext(Dispatchers.IO) {
                     runCatching {
                         val temp = File(context.cacheDir, "sirr-backup-" + UUID.randomUUID().toString() + ".zip")
-                        store.createBackup(temp)
-                        context.contentResolver.openOutputStream(uri)?.use { output ->
-                            temp.inputStream().use { it.copyTo(output) }
-                        } ?: error("تعذر فتح وجهة النسخ الاحتياطي")
-                        temp.delete()
-                        store.listFiles().size
+                        try {
+                            store.createBackup(temp)
+                            context.contentResolver.openOutputStream(uri)?.use { output ->
+                                temp.inputStream().use { it.copyTo(output) }
+                            } ?: error("تعذر فتح وجهة النسخ الاحتياطي")
+                            store.listFiles().size
+                        } finally {
+                            // Always remove the temporary archive, including on export failure.
+                            temp.delete()
+                        }
                     }
                 }
                 message = result.fold({ "تم إنشاء نسخة احتياطية تضم " + it + " ملف" }, { "فشل إنشاء النسخة: " + it.message })
@@ -192,12 +196,16 @@ private fun SirrApp(store: VaultStore) {
                 val result = withContext(Dispatchers.IO) {
                     runCatching {
                         val temp = File(context.cacheDir, "sirr-selected-" + UUID.randomUUID().toString() + ".zip")
-                        store.createBackup(temp, chosen)
-                        context.contentResolver.openOutputStream(uri)?.use { output ->
-                            temp.inputStream().use { input -> input.copyTo(output) }
-                        } ?: error("تعذر فتح وجهة التصدير")
-                        temp.delete()
-                        chosen.size
+                        try {
+                            store.createBackup(temp, chosen)
+                            context.contentResolver.openOutputStream(uri)?.use { output ->
+                                temp.inputStream().use { input -> input.copyTo(output) }
+                            } ?: error("تعذر فتح وجهة التصدير")
+                            chosen.size
+                        } finally {
+                            // Always remove the temporary archive, including on export failure.
+                            temp.delete()
+                        }
                     }
                 }
                 message = result.fold({ "تم تصدير $it ملفاً إلى ملف ZIP الذي اخترته؛ بقيت الملفات الأصلية داخل الخزنة." }, { "تعذر التصدير: ${it.message ?: "خطأ غير معروف"}" })
