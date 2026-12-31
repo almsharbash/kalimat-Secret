@@ -567,7 +567,10 @@ private fun SirrApp(store: VaultStore) {
     previewFile?.let { selected ->
         FullscreenPreviewDialog(
             file = selected,
-            files = store.listFiles(),
+            imageFiles = store.listFiles().filter { file ->
+                store.displayName(file).substringAfterLast(".", "").lowercase() in
+                    setOf("jpg", "jpeg", "png", "webp", "bmp", "heic")
+            },
             name = store.displayName(selected),
             onNavigate = { previewFile = it },
             onDismiss = { previewFile = null }
@@ -658,17 +661,14 @@ private fun VaultFileTile(file: File, name: String, onOpen: () -> Unit, onExport
 @Composable
 private fun FullscreenPreviewDialog(
     file: File,
-    files: List<File>,
+    imageFiles: List<File>,
     name: String,
     onNavigate: (File) -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val extension = name.substringAfterLast('.', "").lowercase()
-    val imageTypes = setOf("jpg", "jpeg", "png", "webp", "bmp", "heic")
-    val imageFiles = remember(files) {
-        files.filter { it.name.substringAfterLast(".", "").lowercase() in imageTypes }
-    }
+
     val imageIndex = imageFiles.indexOfFirst { it.absolutePath == file.absolutePath }
     var imageScale by remember(file.absolutePath) { mutableFloatStateOf(1f) }
     var imageOffsetX by remember(file.absolutePath) { mutableFloatStateOf(0f) }
