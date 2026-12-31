@@ -91,6 +91,8 @@ private fun SirrApp(store: VaultStore) {
     val guard = remember { context.getSharedPreferences("guard", Context.MODE_PRIVATE) }
     var pickerOpen by remember { mutableStateOf(false) }
     var pendingExportFile by remember { mutableStateOf<File?>(null) }
+    var selectionMode by remember { mutableStateOf(false) }
+    var selectedFiles by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     fun lock() {
         sessionPassword?.fill('\u0000')
@@ -182,6 +184,30 @@ private fun SirrApp(store: VaultStore) {
             }
         }
     }
+    val selectedBackupSave = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) {
+            val chosen = store.listFiles().filter { it.name in selectedFiles }
+            busy = true
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val temp = File(context.cacheDir, "sirr-selected-" + UUID.randomUUID().toString() + ".zip")
+                        store.createBackup(temp, chosen)
+                        context.contentResolver.openOutputStream(uri)?.use { output ->
+                            temp.inputStream().use { input -> input.copyTo(output) }
+                        } ?: error("تعذر فتح وجهة التصدير")
+                        temp.delete()
+                        chosen.size
+                    }
+                }
+                message = result.fold({ "تم تصدير $it ملفاً إلى ملف ZIP الذي اخترته؛ بقيت الملفات الأصلية داخل الخزنة." }, { "تعذر التصدير: ${it.message ?: "خطأ غير معروف"}" })
+                busy = false
+                selectedFiles = emptySet()
+                selectionMode = false
+            }
+        }
+    }
+
     val backupRestore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             busy = true
@@ -389,8 +415,20 @@ private fun SirrApp(store: VaultStore) {
                             )
                         }
                     }
-                    OutlinedTextField(query, { query = it }, label = { Text("بحث") },
-                        singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = { selectionMode = !selectionMode; selectedFiles = emptySet() }, enabled = !busy) {
+                            Icon(if (selectionMode) Icons.Default.Close else Icons.Default.Checklist, null)
+                            Spacer(Modifier.width(5.dp))
+                            Text(if (selectionMode) "إلغاء التحديد" else "تحديد ملفات متعددة")
+                        }
+                        if (selectionMode) Text("تم تحديد ${selectedFiles.size}", style = MaterialTheme.typography.labelLarge)
+                    }
+                    if (selectionMode && selectedFiles.isNotEmpty()) {
+                        OutlinedButton(onClick = { selectedBackupSave.launch("Sirr-selected-files.zip") }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                            Icon(Icons.Default.Archive, null); Spacer(Modifier.width(6.dp)); Text("تصدير ${selectedFiles.size} ملفات إلى ZIP")
+                        }
+                    }
+                    OutlinedTextField(query, { query = it }, label = { Text("بحث") },                        singleLine = true, modifier = Modifier.fillMaxWidth())
                     TextButton(onClick = { sort = (sort + 1) % 3 }) {
                         Text("الفرز: " + listOf("الأحدث", "الاسم", "الحجم")[sort])
                     }
@@ -451,7 +489,10 @@ private fun SirrApp(store: VaultStore) {
                                 VaultFileTile(
                                     file = file,
                                     name = store.displayName(file),
-                                    onOpen = { previewFile = file },
+                                    onOpen = { if (selectionMode) selectedFiles = if (file.name in selectedFiles) selectedFiles - file.name else selectedFiles + file.name else previewFile = file },
+                                    selected = file.name in selectedFiles,
+                                    selectionMode = selectionMode,
+                                    onToggleSelection = { selectedFiles = if (file.name in selectedFiles) selectedFiles - file.name else selectedFiles + file.name },
                                     onExport = {
                                         pendingExportFile = file
                                         singleFileExport.launch(store.displayName(file))
@@ -523,7 +564,7 @@ private fun SirrApp(store: VaultStore) {
 }
 
 @Composable
-private fun VaultFileTile(file: File, name: String, onOpen: () -> Unit, onExport: () -> Unit, onDelete: () -> Unit) {
+private fun VaultFileTile(file: File, name: String, onOpen: () -> Unit, onExport: () -> Unit, onDelete: () -> Unit, selected: Boolean = false, selectionMode: Boolean = false, onToggleSelection: () -> Unit = {}) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val extension = name.substringAfterLast('.', "").lowercase()
     val isImage = extension in setOf("jpg", "jpeg", "png", "gif", "webp", "heic")
@@ -569,12 +610,12 @@ private fun VaultFileTile(file: File, name: String, onOpen: () -> Unit, onExport
                 Icon(icon, contentDescription = null, modifier = Modifier.size(58.dp),
                     tint = MaterialTheme.colorScheme.primary)
             }
-            IconButton(
-                onClick = onDelete,
-                modifier = Modifier.align(Alignment.TopEnd)
-            ) {
-                Icon(Icons.Default.Delete, contentDescription = "حذف",
-                    tint = MaterialTheme.colorScheme.error)
+            if (selectionMode) {
+                Checkbox(checked = selected, onCheckedChange = { onToggleSelection() }, modifier = Modifier.align(Alignment.TopEnd))
+            } else {
+                IconButton(onClick = onDelete, modifier = Modifier.align(Alignment.TopEnd)) {
+                    Icon(Icons.Default.Delete, contentDescription = "حذف", tint = MaterialTheme.colorScheme.error)
+                }
             }
         }
         Column(
