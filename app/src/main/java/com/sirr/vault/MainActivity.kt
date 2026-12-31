@@ -18,11 +18,14 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -564,7 +567,9 @@ private fun SirrApp(store: VaultStore) {
     previewFile?.let { selected ->
         FullscreenPreviewDialog(
             file = selected,
+            files = store.listFiles(),
             name = store.displayName(selected),
+            onNavigate = { previewFile = it },
             onDismiss = { previewFile = null }
         )
     }
@@ -651,10 +656,33 @@ private fun VaultFileTile(file: File, name: String, onOpen: () -> Unit, onExport
 
 
 @Composable
-private fun FullscreenPreviewDialog(file: File, name: String, onDismiss: () -> Unit) {
+private fun FullscreenPreviewDialog(
+    file: File,
+    files: List<File>,
+    name: String,
+    onNavigate: (File) -> Unit,
+    onDismiss: () -> Unit
+) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val extension = name.substringAfterLast('.', "").lowercase()
-    val imageTypes = setOf("jpg", "jpeg", "png", "webp", "bmp")
+    val imageTypes = setOf("jpg", "jpeg", "png", "webp", "bmp", "heic")
+    val imageFiles = remember(files) {
+        files.filter { it.name.substringAfterLast(".", "").lowercase() in imageTypes }
+    }
+    val imageIndex = imageFiles.indexOfFirst { it.absolutePath == file.absolutePath }
+    var imageScale by remember(file.absolutePath) { mutableFloatStateOf(1f) }
+    var imageOffsetX by remember(file.absolutePath) { mutableFloatStateOf(0f) }
+    var imageOffsetY by remember(file.absolutePath) { mutableFloatStateOf(0f) }
+    val imageTransform = rememberTransformableState { zoomChange, panChange, _ ->
+        imageScale = (imageScale * zoomChange).coerceIn(1f, 5f)
+        if (imageScale == 1f) {
+            imageOffsetX = 0f
+            imageOffsetY = 0f
+        } else {
+            imageOffsetX += panChange.x
+            imageOffsetY += panChange.y
+        }
+    }
     val videoTypes = setOf("mp4", "mkv", "mov", "3gp", "webm")
     val textTypes = setOf("txt", "csv", "json", "xml", "log", "md")
     var textContent by remember(file.absolutePath) { mutableStateOf<String?>(null) }
@@ -740,9 +768,47 @@ private fun FullscreenPreviewDialog(file: File, name: String, onDismiss: () -> U
                             val bitmap = remember(file.absolutePath, file.lastModified()) {
                                 BitmapFactory.decodeFile(file.absolutePath)
                             }
-                            if (bitmap != null) Image(
-                                bitmap.asImageBitmap(), name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit
-                            ) else Text("تعذر عرض الصورة", color = androidx.compose.ui.graphics.Color.White)
+                            if (bitmap != null) {
+                                Image(
+                                    bitmap = bitmap.asImageBitmap(),
+                                    contentDescription = name,
+                                    modifier = Modifier.fillMaxSize()
+                                        .transformable(imageTransform)
+                                        .graphicsLayer(
+                                            scaleX = imageScale,
+                                            scaleY = imageScale,
+                                            translationX = imageOffsetX,
+                                            translationY = imageOffsetY
+                                        ),
+                                    contentScale = ContentScale.Fit
+                                )
+                                Row(
+                                    modifier = Modifier.align(Alignment.BottomCenter)
+                                        .fillMaxWidth()
+                                        .background(androidx.compose.ui.graphics.Color(0xCC10264A))
+                                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.SpaceEvenly,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    TextButton(
+                                        onClick = { if (imageIndex > 0) onNavigate(imageFiles[imageIndex - 1]) },
+                                        enabled = imageIndex > 0
+                                    ) { Text("السابقة", color = androidx.compose.ui.graphics.Color.White) }
+                                    TextButton(onClick = {
+                                        imageScale = 1f
+                                        imageOffsetX = 0f
+                                        imageOffsetY = 0f
+                                    }) { Text("إعادة ضبط", color = androidx.compose.ui.graphics.Color.White) }
+                                    Text(
+                                        if (imageIndex >= 0) "${imageIndex + 1} / ${imageFiles.size}" else "صورة",
+                                        color = androidx.compose.ui.graphics.Color.White
+                                    )
+                                    TextButton(
+                                        onClick = { if (imageIndex >= 0 && imageIndex < imageFiles.lastIndex) onNavigate(imageFiles[imageIndex + 1]) },
+                                        enabled = imageIndex >= 0 && imageIndex < imageFiles.lastIndex
+                                    ) { Text("التالية", color = androidx.compose.ui.graphics.Color.White) }
+                                }
+                            } else Text("تعذر عرض الصورة", color = androidx.compose.ui.graphics.Color.White)
                         }
                         extension in videoTypes -> AndroidView(
                             modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
