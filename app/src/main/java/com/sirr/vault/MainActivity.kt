@@ -376,10 +376,31 @@ private fun SirrApp(store: VaultStore) {
 
 @Composable
 private fun VaultFileRow(file: File, name: String, onDelete: () -> Unit, onExport: () -> Unit) {
+    val extension = name.substringAfterLast('.', "").lowercase()
+    val fileIcon = when (extension) {
+        "jpg", "jpeg", "png", "gif", "webp", "heic" -> Icons.Default.Image
+        "mp4", "mkv", "mov", "3gp", "webm" -> Icons.Default.Movie
+        "mp3", "m4a", "wav", "ogg", "opus", "aac" -> Icons.Default.MusicNote
+        "pdf" -> Icons.Default.PictureAsPdf
+        "zip", "rar", "7z", "tar", "gz" -> Icons.Default.FolderZip
+        "apk" -> Icons.Default.Android
+        "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv" -> Icons.Default.Description
+        else -> Icons.Default.InsertDriveFile
+    }
+    val context = androidx.compose.ui.platform.LocalContext.current
     ListItem(
-        headlineContent = { Text(name) },
-        supportingContent = { Text("${name.substringAfterLast('.', "ملف").uppercase()} • ${android.text.format.Formatter.formatShortFileSize(androidx.compose.ui.platform.LocalContext.current, file.length())}") },
-        leadingContent = { Icon(Icons.Default.InsertDriveFile, null) },
+        headlineContent = { Text(name, maxLines = 2) },
+        supportingContent = {
+            Text("${extension.ifBlank { "ملف" }.uppercase()} • ${android.text.format.Formatter.formatShortFileSize(context, file.length())}")
+        },
+        leadingContent = {
+            Icon(
+                fileIcon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(28.dp)
+            )
+        },
         trailingContent = {
             Row {
                 IconButton(onClick = onExport) { Icon(Icons.Default.Visibility, "فتح") }
