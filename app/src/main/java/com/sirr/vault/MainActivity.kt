@@ -598,7 +598,7 @@ private fun SirrApp(store: VaultStore) {
                                 displayName
                             }
                         }
-                        key.fill('\\u0000')
+                        key.fill('\u0000')
                         message = result.fold({ "تم استيراد الملف «" + it + "» إلى الخزنة دون تغيير محتواه." }, { "تعذر الاستيراد: " + (it.message ?: "خطأ غير معروف") })
                         busy = false
                         refresh++
