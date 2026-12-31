@@ -37,7 +37,7 @@ class VaultStore(context: Context) {
             salt.fill(0)
             digest.fill(0)
         } finally {
-            password.fill('\\u0000')
+            password.fill('\u0000')
         }
     }
 
@@ -59,7 +59,7 @@ class VaultStore(context: Context) {
         } catch (_: Exception) {
             false
         } finally {
-            password.fill('\\u0000')
+            password.fill('\u0000')
         }
     }
 
@@ -94,7 +94,7 @@ class VaultStore(context: Context) {
                 throw e
             }
         } finally {
-            password.fill('\\u0000')
+            password.fill('\u0000')
         }
     }
 
@@ -122,7 +122,7 @@ class VaultStore(context: Context) {
                 }
             }
         } finally {
-            password.fill('\\u0000')
+            password.fill('\u0000')
         }
     }
 
@@ -154,7 +154,7 @@ class VaultStore(context: Context) {
                 val entry = zip.nextEntry ?: break
                 val name = entry.name
                 if (!entry.isDirectory && name.endsWith(".vault") &&
-                    !name.contains('/') && !name.contains('\\\\') &&
+                    !name.contains('/') && !name.contains('\\') &&
                     name != "." && name != "..") {
                     val target = File(root, UUID.randomUUID().toString() + "_" +
                         sanitizeName(name.substringAfter('_').removeSuffix(".vault")) + ".vault")
@@ -186,7 +186,7 @@ class VaultStore(context: Context) {
             file.isFile && file.name.endsWith(".vault")
 
     private fun sanitizeName(name: String): String =
-        name.substringAfterLast('/').substringAfterLast('\\\\')
-            .replace(Regex("[^\\\\p{L}\\\\p{N}._-]"), "_")
+        name.substringAfterLast('/').substringAfterLast('\\')
+            .replace(Regex("[^\\p{L}\\p{N}._-]"), "_")
             .take(100).ifBlank { "private_file" }
 }
