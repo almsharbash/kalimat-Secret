@@ -19,6 +19,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import android.graphics.BitmapFactory
+import android.media.ThumbnailUtils
+import android.provider.MediaStore
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -436,13 +438,18 @@ private fun VaultFileTile(file: File, name: String, onOpen: () -> Unit, onDelete
     val context = androidx.compose.ui.platform.LocalContext.current
     val extension = name.substringAfterLast('.', "").lowercase()
     val isImage = extension in setOf("jpg", "jpeg", "png", "gif", "webp", "heic")
+    val isVideo = extension in setOf("mp4", "mkv", "mov", "3gp", "webm")
     val bitmap = remember(file.absolutePath, file.lastModified()) {
-        if (isImage) {
-            runCatching {
+        when {
+            isImage -> runCatching {
                 val options = BitmapFactory.Options().apply { inSampleSize = 4 }
                 BitmapFactory.decodeFile(file.absolutePath, options)
             }.getOrNull()
-        } else null
+            isVideo -> runCatching {
+                ThumbnailUtils.createVideoThumbnail(file.absolutePath, MediaStore.Images.Thumbnails.MINI_KIND)
+            }.getOrNull()
+            else -> null
+        }
     }
     val icon = when (extension) {
         "mp4", "mkv", "mov", "3gp", "webm" -> Icons.Default.Movie
@@ -459,7 +466,7 @@ private fun VaultFileTile(file: File, name: String, onOpen: () -> Unit, onDelete
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
     ) {
         Box(
-            modifier = Modifier.fillMaxWidth().height(154.dp),
+            modifier = Modifier.fillMaxWidth().height(190.dp),
             contentAlignment = Alignment.Center
         ) {
             if (bitmap != null) {
