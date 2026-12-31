@@ -15,7 +15,13 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import android.graphics.BitmapFactory
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -334,27 +340,22 @@ private fun SirrApp(store: VaultStore) {
                             }
                         }
                     } else {
-                        LazyColumn(Modifier.weight(1f)) {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(2),
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            contentPadding = PaddingValues(bottom = 12.dp)
+                        ) {
                             items(files, key = { it.name }) { file ->
-                                VaultFileRow(
+                                VaultFileTile(
                                     file = file,
                                     name = store.displayName(file),
-                                    onDelete = {
-                                        if (store.remove(file)) {
-                                            message = "تم حذف الملف"
-                                            refresh++
-                                        } else {
-                                            message = "تعذر حذف الملف"
-                                        }
-                                    },
-                                    onExport = {
+                                    onOpen = {
                                         try {
                                             val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
                                             cleanupOldExports(context)
-                                            val out = File(
-                                                exportDir,
-                                                "${UUID.randomUUID()}_${store.displayName(file)}"
-                                            )
+                                            val out = File(exportDir, "${UUID.randomUUID()}_${store.displayName(file)}")
                                             store.exportToFile(file, out, sessionPassword!!.copyOf())
                                             val uri = androidx.core.content.FileProvider.getUriForFile(
                                                 context, context.packageName + ".provider", out
@@ -365,7 +366,15 @@ private fun SirrApp(store: VaultStore) {
                                                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                             }
                                             context.startActivity(Intent.createChooser(intent, "فتح الملف"))
-                                        } catch (e: Exception) { message = "تعذر فتح الملف: ${e.message}" }
+                                        } catch (e: Exception) {
+                                            message = "تعذر فتح الملف: ${e.message}"
+                                        }
+                                    },
+                                    onDelete = {
+                                        if (store.remove(file)) {
+                                            message = "تم حذف الملف"
+                                            refresh++
+                                        } else message = "تعذر حذف الملف"
                                     }
                                 )
                             }
@@ -420,10 +429,19 @@ private fun SirrApp(store: VaultStore) {
 }
 
 @Composable
-private fun VaultFileRow(file: File, name: String, onDelete: () -> Unit, onExport: () -> Unit) {
+private fun VaultFileTile(file: File, name: String, onOpen: () -> Unit, onDelete: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val extension = name.substringAfterLast('.', "").lowercase()
-    val fileIcon = when (extension) {
-        "jpg", "jpeg", "png", "gif", "webp", "heic" -> Icons.Default.Image
+    val isImage = extension in setOf("jpg", "jpeg", "png", "gif", "webp", "heic")
+    val bitmap = remember(file.absolutePath, file.lastModified()) {
+        if (isImage) {
+            runCatching {
+                val options = BitmapFactory.Options().apply { inSampleSize = 4 }
+                BitmapFactory.decodeFile(file.absolutePath, options)
+            }.getOrNull()
+        } else null
+    }
+    val icon = when (extension) {
         "mp4", "mkv", "mov", "3gp", "webm" -> Icons.Default.Movie
         "mp3", "m4a", "wav", "ogg", "opus", "aac" -> Icons.Default.MusicNote
         "pdf" -> Icons.Default.PictureAsPdf
@@ -432,30 +450,47 @@ private fun VaultFileRow(file: File, name: String, onDelete: () -> Unit, onExpor
         "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv" -> Icons.Default.Description
         else -> Icons.Default.InsertDriveFile
     }
-    val context = androidx.compose.ui.platform.LocalContext.current
-    ListItem(
-        headlineContent = { Text(name, maxLines = 2) },
-        supportingContent = {
-            Text("${extension.ifBlank { "ملف" }.uppercase()} • ${android.text.format.Formatter.formatShortFileSize(context, file.length())}")
-        },
-        leadingContent = {
-            Icon(
-                fileIcon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(28.dp)
-            )
-        },
-        trailingContent = {
-            Row {
-                IconButton(onClick = onExport) { Icon(Icons.Default.Visibility, "فتح") }
-                IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, "حذف") }
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        onClick = onOpen,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+    ) {
+        Box(
+            modifier = Modifier.fillMaxWidth().height(154.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            if (bitmap != null) {
+                Image(
+                    bitmap = bitmap.asImageBitmap(),
+                    contentDescription = name,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+            } else {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(58.dp),
+                    tint = MaterialTheme.colorScheme.primary)
+            }
+            IconButton(
+                onClick = onDelete,
+                modifier = Modifier.align(Alignment.TopEnd)
+            ) {
+                Icon(Icons.Default.Delete, contentDescription = "حذف",
+                    tint = MaterialTheme.colorScheme.error)
             }
         }
-    )
-    HorizontalDivider()
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Text(name, maxLines = 2, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                "${extension.ifBlank { "ملف" }.uppercase()} • ${android.text.format.Formatter.formatShortFileSize(context, file.length())}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
 }
-
 
 /**
  * Plaintext exports are temporary files needed by external viewer apps.
