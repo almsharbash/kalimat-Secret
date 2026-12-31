@@ -16,6 +16,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.viewinterop.AndroidView
@@ -179,7 +180,7 @@ private fun SirrApp(store: VaultStore) {
             CenterAlignedTopAppBar(title = { Text("الأدوات") })
         }) { padding ->
             Column(
-                Modifier.fillMaxSize().padding(padding).padding(20.dp),
+                Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(9.dp)
             ) {
                 if (sessionPassword == null) {
@@ -274,11 +275,12 @@ private fun SirrApp(store: VaultStore) {
                                     style = MaterialTheme.typography.headlineSmall,
                                     color = androidx.compose.ui.graphics.Color.White
                                 )
-                                Text(
-                                    "كل ملفاتك في مكان واحد",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = androidx.compose.ui.graphics.Color(0xFF65CFFF)
-                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text("Yasser-ALhussen", style = MaterialTheme.typography.titleMedium, color = androidx.compose.ui.graphics.Color(0xFF65CFFF))
+                                    Text("Daraa.sh.s", style = MaterialTheme.typography.bodySmall, color = androidx.compose.ui.graphics.Color.White)
+                                    Text("kalimat2026go@gmail.com", style = MaterialTheme.typography.bodySmall, color = androidx.compose.ui.graphics.Color.White)
+                                    Text("@2027", style = MaterialTheme.typography.bodySmall, color = androidx.compose.ui.graphics.Color.White)
+                                }
                                 Text(
                                     "Sirr  •  مساحة خاصة على جهازك",
                                     style = MaterialTheme.typography.labelSmall,
@@ -371,7 +373,7 @@ private fun SirrApp(store: VaultStore) {
                         }
                     }
                     if (files.isEmpty()) {
-                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Box(Modifier.fillMaxWidth().heightIn(min = 180.dp), contentAlignment = Alignment.Center) {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -406,7 +408,7 @@ private fun SirrApp(store: VaultStore) {
                     } else {
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(2),
-                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 220.dp, max = 360.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             contentPadding = PaddingValues(bottom = 12.dp)
