@@ -98,6 +98,10 @@ class VaultStore(context: Context) {
     private val trashFolder: File
         get() = File(root, ".trash")
 
+    /** Sidecar metadata preserves the original relative folder without touching file bytes. */
+    private val trashMetadataFolder: File
+        get() = File(root, ".trash-meta")
+
     fun listTrashFiles(): List<File> {
         val trash = trashFolder
         if (!trash.isDirectory) return emptyList()
@@ -106,25 +110,69 @@ class VaultStore(context: Context) {
     }
 
     fun moveToTrash(file: File): Boolean {
-        if (!isVaultFile(file)) return false
+        if (!isVaultFile(file) || file.parentFile?.canonicalFile == trashFolder.canonicalFile) return false
         val trash = trashFolder
         if (!trash.exists() && !trash.mkdir()) return false
+        val metadata = trashMetadataFolder
+        if (!metadata.exists() && !metadata.mkdir()) return false
         val target = File(trash, file.name)
-        if (target.exists()) return false
-        return file.renameTo(target)
+        val sidecar = File(metadata, file.name + ".path")
+        if (target.exists() || sidecar.exists()) return false
+        val rootPrefix = root.canonicalPath + File.separator
+        val sourcePath = file.canonicalPath
+        if (!sourcePath.startsWith(rootPrefix)) return false
+        val relativeParent = file.parentFile?.canonicalPath
+            ?.removePrefix(root.canonicalPath)
+            ?.trimStart(File.separatorChar)
+            .orEmpty()
+        return try {
+            sidecar.writeText(relativeParent, Charsets.UTF_8)
+            if (file.renameTo(target)) true else {
+                sidecar.delete()
+                false
+            }
+        } catch (_: Exception) {
+            sidecar.delete()
+            false
+        }
     }
 
+    /**
+     * Restores to the original folder recorded at deletion time. If that folder
+     * no longer exists, it is recreated safely beneath the vault root.
+     */
     fun restoreFromTrash(file: File, targetFolder: File = root): Boolean {
-        if (!isVaultFile(file) || file.parentFile?.canonicalFile != trashFolder.canonicalFile ||
-            !isVaultDirectory(targetFolder)) return false
-        val target = File(targetFolder, file.name)
-        if (target.exists()) return false
-        return file.renameTo(target)
+        if (!isVaultFile(file) || file.parentFile?.canonicalFile != trashFolder.canonicalFile) return false
+        val sidecar = File(trashMetadataFolder, file.name + ".path")
+        val relativeParent = try {
+            if (sidecar.isFile) sidecar.readText(Charsets.UTF_8) else ""
+        } catch (_: Exception) {
+            return false
+        }
+        val segments = if (relativeParent.isBlank()) emptyList() else relativeParent.split(File.separatorChar)
+        if (segments.any { it.isBlank() || it == "." || it == ".." || it.startsWith(".") || it.contains('/') || it.contains('\\\\') }) return false
+        var destination = root
+        for (segment in segments) {
+            destination = File(destination, segment)
+            if (!destination.exists() && !destination.mkdir()) return false
+            if (!isVaultDirectory(destination)) return false
+        }
+        // Legacy trash entries without metadata use the caller-provided safe folder.
+        if (!sidecar.exists()) {
+            if (!isVaultDirectory(targetFolder)) return false
+            destination = targetFolder
+        }
+        val target = File(destination, file.name)
+        if (target.exists() || !file.renameTo(target)) return false
+        sidecar.delete()
+        return true
     }
 
     fun deletePermanently(file: File): Boolean {
         if (!isVaultFile(file) || file.parentFile?.canonicalFile != trashFolder.canonicalFile) return false
-        return file.delete()
+        val deleted = file.delete()
+        if (deleted) File(trashMetadataFolder, file.name + ".path").delete()
+        return deleted
     }
 
     fun listAllFiles(): List<File> {
@@ -287,7 +335,9 @@ class VaultStore(context: Context) {
         try {
             ZipOutputStream(FileOutputStream(temp).buffered()).use { zip ->
                 files.forEach { file ->
-                    require(isVaultFile(file)) { "توجد ملفات محددة لم تعد موجودة داخل الخزنة" }
+                    require(isVaultFile(file) && file.parentFile?.canonicalFile != trashFolder.canonicalFile) {
+                        "توجد ملفات محددة لم تعد موجودة داخل الخزنة أو موجودة في سلة المحذوفات"
+                    }
                     val rootPrefix = root.canonicalPath + File.separator
                     val canonicalPath = file.canonicalPath
                     require(canonicalPath.startsWith(rootPrefix)) { "مسار الملف خارج الخزنة" }
