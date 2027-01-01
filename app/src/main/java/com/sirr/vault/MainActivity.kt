@@ -1018,9 +1018,9 @@ private fun ExternalImagePreviewDialog(document: DocumentFile, onDismiss: () -> 
         bitmap = withContext(Dispatchers.IO) {
             runCatching {
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                context.contentResolver.openInputStream(document.uri)?.use {
-                    BitmapFactory.decodeStream(it, null, bounds)
-                } ?: error("تعذر فتح الصورة")
+                val boundsStream = context.contentResolver.openInputStream(document.uri)
+                    ?: error("تعذر فتح الصورة")
+                boundsStream.use { BitmapFactory.decodeStream(it, null, bounds) }
                 check(bounds.outWidth > 0 && bounds.outHeight > 0) { "صيغة الصورة غير مدعومة" }
                 var sample = 1
                 while (bounds.outWidth / sample > 2048 || bounds.outHeight / sample > 2048) sample *= 2
