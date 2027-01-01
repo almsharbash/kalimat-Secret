@@ -1000,13 +1000,30 @@ private fun ExternalFileBrowserDialog(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val root = remember(rootUri) { DocumentFile.fromTreeUri(context, rootUri) }
-    var currentUri by remember(rootUri) { mutableStateOf(rootUri) }
+    var navigationStack by remember(rootUri) { mutableStateOf(listOf(rootUri)) }
+    val currentUri = navigationStack.last()
     var refresh by remember { mutableIntStateOf(0) }
-    val current = remember(currentUri, refresh) {
+    val current = remember(currentUri) {
         if (currentUri == rootUri) root else DocumentFile.fromTreeUri(context, currentUri)
     }
-    val entries = remember(currentUri, refresh) {
-        runCatching { current?.listFiles()?.sortedWith(compareBy<DocumentFile>({ !it.isDirectory }, { it.name?.lowercase() ?: "" })) ?: emptyList() }.getOrDefault(emptyList())
+    var entries by remember(currentUri, refresh) { mutableStateOf<List<DocumentFile>?>(null) }
+    var loadError by remember(currentUri, refresh) { mutableStateOf<String?>(null) }
+
+    // Storage providers can be slow, especially on SD cards and large folders.
+    // Enumerate off the main thread so the dialog remains responsive.
+    LaunchedEffect(currentUri, refresh) {
+        entries = null
+        loadError = null
+        try {
+            entries = withContext(Dispatchers.IO) {
+                current?.listFiles()
+                    ?.sortedWith(compareBy<DocumentFile>({ !it.isDirectory }, { it.name?.lowercase() ?: "" }))
+                    ?: emptyList()
+            }
+        } catch (error: Exception) {
+            loadError = error.message ?: "تعذر قراءة المجلد"
+            entries = emptyList()
+        }
     }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxWidth().fillMaxHeight(0.88f).padding(12.dp), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
@@ -1017,16 +1034,33 @@ private fun ExternalFileBrowserDialog(
                 }
                 Text(root?.name ?: "ملفات الجهاز", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { currentUri = rootUri; refresh++ }, enabled = currentUri != rootUri) { Text("الجذر") }
+                    TextButton(onClick = { navigationStack = listOf(rootUri); refresh++ }, enabled = currentUri != rootUri) { Text("الجذر") }
                     Text(" / ")
                     Text(current?.name ?: "المجلد الحالي", maxLines = 1)
                 }
                 HorizontalDivider()
-                if (entries.isEmpty()) {
-                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("هذا المجلد فارغ أو لا يمكن الوصول إلى محتوياته.") }
-                } else {
+                when {
+                    entries == null -> {
+                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                CircularProgressIndicator()
+                                Text("جارٍ قراءة محتويات المجلد…")
+                            }
+                        }
+                    }
+                    loadError != null -> {
+                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            Text("تعذرت قراءة المجلد: $loadError")
+                        }
+                    }
+                    entries!!.isEmpty() -> {
+                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            Text("هذا المجلد فارغ.")
+                        }
+                    }
+                    else -> {
                     LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 6.dp)) {
-                        items(entries, key = { it.uri.toString() }) { entry ->
+                        items(entries!!, key = { it.uri.toString() }) { entry ->
                             Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(if (entry.isDirectory) Icons.Default.Folder else Icons.Default.InsertDriveFile, null)
                                 Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
@@ -1034,7 +1068,7 @@ private fun ExternalFileBrowserDialog(
                                     Text(if (entry.isDirectory) "مجلد" else android.text.format.Formatter.formatShortFileSize(context, entry.length()), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 if (entry.isDirectory) {
-                                    IconButton(onClick = { currentUri = entry.uri; refresh++ }) { Icon(Icons.Default.ChevronRight, "فتح المجلد") }
+                                    IconButton(onClick = { navigationStack = navigationStack + entry.uri; refresh++ }) { Icon(Icons.Default.ChevronRight, "فتح المجلد") }
                                 } else {
                                     IconButton(onClick = { onImport(entry) }) { Icon(Icons.Default.FileDownload, "استيراد إلى الخزنة") }
                                 }
@@ -1045,10 +1079,11 @@ private fun ExternalFileBrowserDialog(
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     OutlinedButton(onClick = {
-                        val parent = current?.parentFile
-                        currentUri = if (parent != null && parent.uri.toString().startsWith(rootUri.toString())) parent.uri else rootUri
-                        refresh++
-                    }, enabled = currentUri != rootUri) { Text("المجلد السابق") }
+                        if (navigationStack.size > 1) {
+                            navigationStack = navigationStack.dropLast(1)
+                            refresh++
+                        }
+                    }, enabled = navigationStack.size > 1) { Text("المجلد السابق") }
                     TextButton(onClick = { refresh++ }) { Text("تحديث") }
                 }
                 Text("التصفح للقراءة والاستيراد فقط؛ لا تُحذف أو تُعدّل ملفات الهاتف.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
