@@ -23,6 +23,7 @@ import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
@@ -466,6 +467,35 @@ private fun SirrApp(store: VaultStore) {
                             Icon(Icons.Default.CreateNewFolder, null)
                             Spacer(Modifier.width(4.dp))
                             Text("مجلد")
+                        }
+                    }
+                    val folderPath = generateSequence(activeFolder) { it.parentFile }
+                        .takeWhile { it.canonicalFile != store.rootFolder().canonicalFile }
+                        .toList()
+                        .asReversed()
+                    if (folderPath.isNotEmpty()) {
+                        Row(
+                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TextButton(onClick = {
+                                currentFolder = null
+                                selectedFiles = emptySet()
+                                selectionMode = false
+                            }) { Text("الرئيسية") }
+                            folderPath.forEach { folder ->
+                                Icon(
+                                    Icons.Default.ChevronLeft,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                TextButton(onClick = {
+                                    currentFolder = folder
+                                    selectedFiles = emptySet()
+                                    selectionMode = false
+                                }) { Text(folder.name, maxLines = 1) }
+                            }
                         }
                     }
                     if (folders.isNotEmpty()) {
