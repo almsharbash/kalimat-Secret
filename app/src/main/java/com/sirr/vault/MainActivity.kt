@@ -944,9 +944,9 @@ private fun FullscreenPreviewDialog(
                             DisposableEffect(bitmap) {
                                 onDispose { bitmap?.recycle() }
                             }
-                            if (bitmap != null) {
+                            bitmap?.let { preview ->
                                 Image(
-                                    bitmap = bitmap.asImageBitmap(),
+                                    bitmap = preview.asImageBitmap(),
                                     contentDescription = name,
                                     modifier = Modifier.fillMaxSize()
                                         .transformable(imageTransform)
@@ -984,7 +984,7 @@ private fun FullscreenPreviewDialog(
                                         enabled = imageIndex >= 0 && imageIndex < imageFiles.lastIndex
                                     ) { Text("التالية", color = androidx.compose.ui.graphics.Color.White) }
                                 }
-                            } else Text("تعذر عرض الصورة", color = androidx.compose.ui.graphics.Color.White)
+                            } ?: Text("تعذر عرض الصورة", color = androidx.compose.ui.graphics.Color.White)
                         }
                         extension in videoTypes -> AndroidView(
                             modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
