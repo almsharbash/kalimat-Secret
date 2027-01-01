@@ -719,14 +719,14 @@ private fun VaultFileTile(file: File, name: String, onOpen: () -> Unit, onExport
             modifier = Modifier.fillMaxWidth().height(190.dp),
             contentAlignment = Alignment.Center
         ) {
-            if (bitmap != null) {
+            bitmap?.let { thumbnail ->
                 Image(
-                    bitmap = bitmap.asImageBitmap(),
+                    bitmap = thumbnail.asImageBitmap(),
                     contentDescription = name,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop
                 )
-            } else {
+            } ?: run {
                 Icon(icon, contentDescription = null, modifier = Modifier.size(58.dp),
                     tint = MaterialTheme.colorScheme.primary)
             }
