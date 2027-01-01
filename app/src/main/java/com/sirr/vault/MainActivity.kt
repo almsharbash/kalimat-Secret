@@ -525,6 +525,22 @@ private fun SirrApp(store: VaultStore) {
                                         pendingExportFile = file
                                         singleFileExport.launch(store.displayName(file))
                                     },
+                                    onCopy = {
+                                        runCatching { store.copyStoredFile(file) }
+                                            .onSuccess {
+                                                message = "تم إنشاء نسخة داخل الخزنة باسم «${store.displayName(it)}»"
+                                                refresh++
+                                            }
+                                            .onFailure { message = "تعذر نسخ الملف: ${it.message ?: "خطأ غير معروف"}" }
+                                    },
+                                    onRename = { newName ->
+                                        runCatching { store.renameStoredFile(file, newName) }
+                                            .onSuccess {
+                                                message = "تمت إعادة تسمية الملف إلى «${store.displayName(it)}»"
+                                                refresh++
+                                            }
+                                            .onFailure { message = "تعذرت إعادة التسمية: ${it.message ?: "خطأ غير معروف"}" }
+                                    },
                                     onDelete = {
                                         if (store.remove(file)) {
                                             message = "تم حذف الملف"
@@ -624,9 +640,11 @@ private fun SirrApp(store: VaultStore) {
 }
 
 @Composable
-private fun VaultFileTile(file: File, name: String, onOpen: () -> Unit, onExport: () -> Unit, onDelete: () -> Unit, selected: Boolean = false, selectionMode: Boolean = false, onToggleSelection: () -> Unit = {}) {
+private fun VaultFileTile(file: File, name: String, onOpen: () -> Unit, onExport: () -> Unit, onCopy: () -> Unit, onRename: (String) -> Unit, onDelete: () -> Unit, selected: Boolean = false, selectionMode: Boolean = false, onToggleSelection: () -> Unit = {}) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var showDetails by remember(file.absolutePath) { mutableStateOf(false) }
+    var showRename by remember(file.absolutePath) { mutableStateOf(false) }
+    var editedName by remember(file.absolutePath, name) { mutableStateOf(name) }
     val extension = name.substringAfterLast('.', "").lowercase()
     val isImage = extension in setOf("jpg", "jpeg", "png", "gif", "webp", "heic")
     val isVideo = extension in setOf("mp4", "mkv", "mov", "3gp", "webm")
@@ -701,13 +719,48 @@ private fun VaultFileTile(file: File, name: String, onOpen: () -> Unit, onExport
                 ) {
                     Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(17.dp))
                     Spacer(Modifier.width(5.dp))
-                    Text("نسخ إلى الهاتف")
+                    Text("تصدير")
+                }
+                IconButton(onClick = onCopy) {
+                    Icon(Icons.Default.ContentCopy, contentDescription = "نسخ داخل الخزنة")
+                }
+                IconButton(onClick = { editedName = name; showRename = true }) {
+                    Icon(Icons.Default.Edit, contentDescription = "إعادة تسمية")
                 }
                 IconButton(onClick = { showDetails = true }) {
                     Icon(Icons.Default.Info, contentDescription = "تفاصيل الملف")
                 }
             }
         }
+    }
+    if (showRename) {
+        AlertDialog(
+            onDismissRequest = { showRename = false },
+            title = { Text("إعادة تسمية الملف") },
+            text = {
+                OutlinedTextField(
+                    value = editedName,
+                    onValueChange = { editedName = it },
+                    singleLine = true,
+                    label = { Text("الاسم الجديد") }
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val requestedName = editedName.trim()
+                        if (requestedName.isNotBlank()) {
+                            onRename(requestedName)
+                            showRename = false
+                        }
+                    },
+                    enabled = editedName.isNotBlank() && editedName.trim() != name
+                ) { Text("حفظ") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRename = false }) { Text("إلغاء") }
+            }
+        )
     }
     if (showDetails) {
         AlertDialog(
