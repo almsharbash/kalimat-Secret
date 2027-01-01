@@ -21,9 +21,13 @@ class LocalVaultFileManager(
         val extension: String
     )
 
-    fun list(query: String = "", sortOrder: SortOrder = SortOrder.NEWEST): List<Entry> {
+    fun list(
+        folder: File = store.rootFolder(),
+        query: String = "",
+        sortOrder: SortOrder = SortOrder.NEWEST
+    ): List<Entry> {
         val normalizedQuery = query.trim()
-        val entries = store.listFiles()
+        val entries = store.listFiles(folder)
             .map { file ->
                 val name = store.displayName(file)
                 Entry(
