@@ -626,6 +626,7 @@ private fun SirrApp(store: VaultStore) {
 @Composable
 private fun VaultFileTile(file: File, name: String, onOpen: () -> Unit, onExport: () -> Unit, onDelete: () -> Unit, selected: Boolean = false, selectionMode: Boolean = false, onToggleSelection: () -> Unit = {}) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    var showDetails by remember(file.absolutePath) { mutableStateOf(false) }
     val extension = name.substringAfterLast('.', "").lowercase()
     val isImage = extension in setOf("jpg", "jpeg", "png", "gif", "webp", "heic")
     val isVideo = extension in setOf("mp4", "mkv", "mov", "3gp", "webm")
@@ -688,16 +689,43 @@ private fun VaultFileTile(file: File, name: String, onOpen: () -> Unit, onExport
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            TextButton(
-                onClick = onExport,
-                enabled = true,
-                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(17.dp))
-                Spacer(Modifier.width(5.dp))
-                Text("نسخ إلى الهاتف")
+                TextButton(
+                    onClick = onExport,
+                    enabled = true,
+                    contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp)
+                ) {
+                    Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("نسخ إلى الهاتف")
+                }
+                IconButton(onClick = { showDetails = true }) {
+                    Icon(Icons.Default.Info, contentDescription = "تفاصيل الملف")
+                }
             }
         }
+    }
+    if (showDetails) {
+        AlertDialog(
+            onDismissRequest = { showDetails = false },
+            title = { Text("تفاصيل الملف") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("الاسم: $name")
+                    Text("النوع: ${extension.ifBlank { "غير محدد" }.uppercase()}")
+                    Text("الحجم: ${android.text.format.Formatter.formatFileSize(context, file.length())}")
+                    Text("آخر تعديل: ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(file.lastModified()))}")
+                    Text("الموقع: داخل خزنة Sirr المحلية")
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showDetails = false }) { Text("إغلاق") }
+            }
+        )
     }
 }
 
