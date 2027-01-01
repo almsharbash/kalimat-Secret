@@ -13,6 +13,19 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 /**
+ * Accepts only ordinary relative backup paths. Hidden internal directories,
+ * traversal segments and platform-specific path separators are rejected.
+ */
+internal fun isSafeBackupPath(name: String): Boolean {
+    if (name.startsWith('/') || name.contains('\\')) return false
+    val segments = name.split('/')
+    return segments.all { segment ->
+        segment.isNotBlank() && segment != "." && segment != ".." &&
+            !segment.startsWith(".") && !segment.contains(':')
+    }
+}
+
+/**
  * Local vault storage. User files are stored byte-for-byte, without encryption.
  * The password check protects the app entry only; it is not used to transform files.
  */
