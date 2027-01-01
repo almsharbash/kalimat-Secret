@@ -107,6 +107,7 @@ private fun SirrApp(store: VaultStore) {
     var folderToRename by remember { mutableStateOf<File?>(null) }
     var folderRenameName by remember { mutableStateOf("") }
     var showTrashDialog by remember { mutableStateOf(false) }
+    var trashFileToDelete by remember { mutableStateOf<File?>(null) }
 
     fun lock() {
         sessionPassword?.fill('\u0000')
@@ -844,6 +845,83 @@ private fun SirrApp(store: VaultStore) {
             },
             dismissButton = {
                 TextButton(onClick = { confirmSelectedDelete = false }) { Text("إلغاء") }
+            }
+        )
+    }
+
+    if (showTrashDialog) {
+        val trashFiles = store.listTrashFiles()
+        AlertDialog(
+            onDismissRequest = { showTrashDialog = false },
+            title = { Text("سلة المحذوفات (${trashFiles.size})") },
+            text = {
+                if (trashFiles.isEmpty()) {
+                    Text("سلة المحذوفات فارغة.")
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.heightIn(max = 420.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(trashFiles, key = { it.name }) { file ->
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(store.displayName(file), maxLines = 2)
+                                    Text(
+                                        android.text.format.Formatter.formatShortFileSize(context, file.length()),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                TextButton(
+                                    onClick = {
+                                        if (store.restoreFromTrash(file)) {
+                                            message = "تمت استعادة الملف إلى مجلده الأصلي."
+                                            refresh++
+                                        } else {
+                                            message = "تعذرت الاستعادة؛ تحقق من المسار أو وجود ملف بالاسم نفسه."
+                                        }
+                                    }
+                                ) { Text("استعادة") }
+                                IconButton(onClick = { trashFileToDelete = file }) {
+                                    Icon(Icons.Default.DeleteForever, "حذف نهائي")
+                                }
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showTrashDialog = false }) { Text("إغلاق") }
+            }
+        )
+    }
+
+    if (trashFileToDelete != null) {
+        val file = trashFileToDelete
+        AlertDialog(
+            onDismissRequest = { trashFileToDelete = null },
+            title = { Text("حذف نهائي") },
+            text = { Text("سيُحذف الملف «${file?.let(store::displayName).orEmpty()}» نهائياً ولا يمكن استعادته. هل تريد المتابعة؟") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val selected = trashFileToDelete
+                        if (selected != null && store.deletePermanently(selected)) {
+                            message = "تم حذف الملف نهائياً."
+                            refresh++
+                        } else {
+                            message = "تعذر حذف الملف نهائياً."
+                        }
+                        trashFileToDelete = null
+                    }
+                ) { Text("حذف نهائي") }
+            },
+            dismissButton = {
+                TextButton(onClick = { trashFileToDelete = null }) { Text("إلغاء") }
             }
         )
     }
