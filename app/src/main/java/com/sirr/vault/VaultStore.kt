@@ -17,6 +17,12 @@ import java.util.zip.ZipOutputStream
  * The password check protects the app entry only; it is not used to transform files.
  */
 class VaultStore(context: Context) {
+    private companion object {
+        const val MAX_BACKUP_ENTRIES = 100_000
+        const val MAX_BACKUP_ENTRY_BYTES = 10L * 1024 * 1024 * 1024
+        const val MAX_BACKUP_TOTAL_BYTES = 20L * 1024 * 1024 * 1024
+    }
+
     private val root = File(context.filesDir, "private_vault").apply { mkdirs() }
     private val marker = File(root, ".password-check")
     private val random = SecureRandom()
@@ -197,21 +203,43 @@ class VaultStore(context: Context) {
      */
     fun restoreBackup(input: InputStream): Int {
         val restoredFiles = mutableListOf<File>()
+        var restoredBytes = 0L
+        var vaultEntries = 0
         try {
             ZipInputStream(input.buffered()).use { zip ->
                 while (true) {
                     val entry = zip.nextEntry ?: break
                     val name = entry.name
                     if (!entry.isDirectory && name.endsWith(".vault", ignoreCase = false) &&
-                        !name.contains('/') && !name.contains('\\') &&
+                        !name.contains('/') && !name.contains('\\\\') &&
                         name != "." && name != "..") {
+                        vaultEntries++
+                        check(vaultEntries <= MAX_BACKUP_ENTRIES) {
+                            "تحتوي النسخة الاحتياطية على عدد ملفات يتجاوز الحد المسموح"
+                        }
+                        if (entry.size > MAX_BACKUP_ENTRY_BYTES) {
+                            throw IllegalArgumentException("حجم أحد الملفات داخل النسخة الاحتياطية يتجاوز الحد المسموح")
+                        }
+
                         val originalName = name.substringAfter('_').removeSuffix(".vault")
                         val target = File(root, UUID.randomUUID().toString() + "_" +
                             sanitizeName(originalName) + ".vault")
                         val temp = File(root, target.name + ".tmp")
                         try {
                             FileOutputStream(temp).use { output ->
-                                zip.copyTo(output)
+                                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                                var entryBytes = 0L
+                                while (true) {
+                                    val count = zip.read(buffer)
+                                    if (count < 0) break
+                                    entryBytes += count
+                                    restoredBytes += count
+                                    check(entryBytes <= MAX_BACKUP_ENTRY_BYTES &&
+                                        restoredBytes <= MAX_BACKUP_TOTAL_BYTES) {
+                                        "حجم البيانات المستعادة يتجاوز الحد المسموح"
+                                    }
+                                    output.write(buffer, 0, count)
+                                }
                                 output.fd.sync()
                             }
                             check(temp.renameTo(target)) { "تعذر استعادة أحد الملفات" }
