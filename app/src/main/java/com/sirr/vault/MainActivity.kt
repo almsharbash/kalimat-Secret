@@ -94,6 +94,10 @@ private fun SirrApp(store: VaultStore) {
     var previewFile by remember { mutableStateOf<File?>(null) }
     val scope = rememberCoroutineScope()
     val guard = remember { context.getSharedPreferences("guard", Context.MODE_PRIVATE) }
+    var favoriteIds by remember {
+        mutableStateOf(guard.getStringSet("favorite_file_ids", emptySet())?.toSet() ?: emptySet())
+    }
+    var showFavoritesOnly by remember { mutableStateOf(false) }
     var pickerOpen by remember { mutableStateOf(false) }
     var externalRootUri by remember { mutableStateOf<Uri?>(null) }
     var externalBrowserOpen by remember { mutableStateOf(false) }
@@ -607,6 +611,13 @@ private fun SirrApp(store: VaultStore) {
                             Text("الفرز: " + listOf("الأحدث", "الاسم", "الحجم")[sort])
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { showFavoritesOnly = !showFavoritesOnly }) {
+                                Icon(
+                                    if (showFavoritesOnly) Icons.Default.Star else Icons.Default.StarBorder,
+                                    contentDescription = if (showFavoritesOnly) "عرض كل الملفات" else "عرض المفضلة",
+                                    tint = if (showFavoritesOnly) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                             IconButton(onClick = { gridView = true }, enabled = !gridView) {
                                 Icon(Icons.Default.GridView, "عرض شبكي")
                             }
@@ -619,7 +630,8 @@ private fun SirrApp(store: VaultStore) {
                     val searchableFiles = if (query.isBlank()) all else vaultAll
                     val files = searchableFiles.filter {
                         val n = store.displayName(it)
-                        n.contains(query, true) &&
+                        val favoriteMatch = !showFavoritesOnly || it.name.substringBefore("_") in favoriteIds
+                        favoriteMatch && n.contains(query, true) &&
                             (extensions.isEmpty() || n.substringAfterLast('.', "").lowercase() in extensions)
                     }.let { list ->
                         when (sort) {
@@ -676,6 +688,12 @@ private fun SirrApp(store: VaultStore) {
                                     onOpen = { if (selectionMode) selectedFiles = if (file.name in selectedFiles) selectedFiles - file.name else selectedFiles + file.name else previewFile = file },
                                     selected = file.name in selectedFiles,
                                     selectionMode = selectionMode,
+                                    isFavorite = file.name.substringBefore("_") in favoriteIds,
+                                    onToggleFavorite = {
+                                        val id = file.name.substringBefore("_")
+                                        favoriteIds = if (id in favoriteIds) favoriteIds - id else favoriteIds + id
+                                        guard.edit().putStringSet("favorite_file_ids", favoriteIds).apply()
+                                    },
                                     onToggleSelection = { selectedFiles = if (file.name in selectedFiles) selectedFiles - file.name else selectedFiles + file.name },
                                     onExport = {
                                         pendingExportFile = file
@@ -971,7 +989,7 @@ private fun SirrApp(store: VaultStore) {
 }
 
 @Composable
-private fun VaultFileTile(file: File, name: String, onOpen: () -> Unit, onExport: () -> Unit, onCopy: () -> Unit, onRename: (String) -> Unit, onDelete: () -> Unit, selected: Boolean = false, selectionMode: Boolean = false, onToggleSelection: () -> Unit = {}) {
+private fun VaultFileTile(file: File, name: String, onOpen: () -> Unit, onExport: () -> Unit, onCopy: () -> Unit, onRename: (String) -> Unit, onDelete: () -> Unit, selected: Boolean = false, selectionMode: Boolean = false, isFavorite: Boolean = false, onToggleFavorite: () -> Unit = {}, onToggleSelection: () -> Unit = {}) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var showDetails by remember(file.absolutePath) { mutableStateOf(false) }
     var showRename by remember(file.absolutePath) { mutableStateOf(false) }
@@ -1059,6 +1077,13 @@ private fun VaultFileTile(file: File, name: String, onOpen: () -> Unit, onExport
                 }
                 IconButton(onClick = onCopy) {
                     Icon(Icons.Default.ContentCopy, contentDescription = "نسخ داخل الخزنة")
+                }
+                IconButton(onClick = onToggleFavorite) {
+                    Icon(
+                        if (isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
+                        contentDescription = if (isFavorite) "إزالة من المفضلة" else "إضافة إلى المفضلة",
+                        tint = if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
                 IconButton(onClick = { editedName = name; showRename = true }) {
                     Icon(Icons.Default.Edit, contentDescription = "إعادة تسمية")
