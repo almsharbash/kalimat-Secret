@@ -992,6 +992,53 @@ private fun cleanupOldExports(context: Context) {
 }
 
 
+@Composable
+private fun ExternalImagePreviewDialog(document: DocumentFile, onDismiss: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var bitmap by remember(document.uri) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var loading by remember(document.uri) { mutableStateOf(true) }
+    var error by remember(document.uri) { mutableStateOf(false) }
+
+    LaunchedEffect(document.uri) {
+        loading = true
+        error = false
+        bitmap = withContext(Dispatchers.IO) {
+            runCatching {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                context.contentResolver.openInputStream(document.uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                    ?: error("تعذر فتح الصورة")
+                var sample = 1
+                while (bounds.outWidth / sample > 2048 || bounds.outHeight / sample > 2048) sample *= 2
+                val options = BitmapFactory.Options().apply { inSampleSize = sample.coerceAtLeast(1) }
+                context.contentResolver.openInputStream(document.uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+                    ?: error("تعذر قراءة الصورة")
+            }.getOrNull()
+        }
+        error = bitmap == null
+        loading = false
+    }
+    DisposableEffect(bitmap) {
+        onDispose { bitmap?.recycle() }
+    }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Surface(Modifier.fillMaxSize(), color = androidx.compose.ui.graphics.Color(0xFF030914)) {
+            Column(Modifier.fillMaxSize()) {
+                Row(Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Color(0xFF10264A)).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, "إغلاق المعاينة") }
+                    Text(document.name ?: "معاينة الصورة", Modifier.weight(1f), color = androidx.compose.ui.graphics.Color.White, maxLines = 1)
+                }
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    when {
+                        loading -> CircularProgressIndicator()
+                        error -> Text("تعذرت معاينة هذه الصورة.", color = androidx.compose.ui.graphics.Color.White)
+                        bitmap != null -> Image(bitmap = bitmap!!.asImageBitmap(), contentDescription = document.name, modifier = Modifier.fillMaxSize().padding(8.dp), contentScale = ContentScale.Fit)
+                    }
+                }
+            }
+        }
+    }
+}
+
 /** Opens a selected phone/SD-card document with an installed viewer without copying or modifying it. */
 private fun openExternalDocument(context: Context, document: DocumentFile) {
     try {
@@ -1028,6 +1075,7 @@ private fun ExternalFileBrowserDialog(
     }
     var entries by remember(currentUri, refresh) { mutableStateOf<List<DocumentFile>?>(null) }
     var loadError by remember(currentUri, refresh) { mutableStateOf<String?>(null) }
+    var previewDocument by remember { mutableStateOf<DocumentFile?>(null) }
 
     // Storage providers can be slow, especially on SD cards and large folders.
     // Enumerate off the main thread so the dialog remains responsive.
@@ -1090,6 +1138,15 @@ private fun ExternalFileBrowserDialog(
                                 if (entry.isDirectory) {
                                     IconButton(onClick = { navigationStack = navigationStack + entry.uri; refresh++ }) { Icon(Icons.Default.ChevronRight, "فتح المجلد") }
                                 } else {
+                                    val entryName = entry.name.orEmpty()
+                                    val entryExtension = entryName.substringAfterLast('.', "").lowercase()
+                                    val isImage = entry.type?.startsWith("image/") == true ||
+                                        entryExtension in setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic")
+                                    if (isImage) {
+                                        IconButton(onClick = { previewDocument = entry }) {
+                                            Icon(Icons.Default.Image, "معاينة الصورة")
+                                        }
+                                    }
                                     IconButton(onClick = { openExternalDocument(context, entry) }) {
                                         Icon(Icons.Default.OpenInNew, "فتح الملف")
                                     }
@@ -1115,5 +1172,8 @@ private fun ExternalFileBrowserDialog(
                 Text("التصفح للقراءة والاستيراد فقط؛ لا تُحذف أو تُعدّل ملفات الهاتف.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+    previewDocument?.let { document ->
+        ExternalImagePreviewDialog(document = document, onDismiss = { previewDocument = null })
+    }
     }
 }
