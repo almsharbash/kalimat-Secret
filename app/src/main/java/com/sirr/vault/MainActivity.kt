@@ -997,11 +997,11 @@ private fun ExternalImagePreviewDialog(document: DocumentFile, onDismiss: () -> 
     val context = androidx.compose.ui.platform.LocalContext.current
     var bitmap by remember(document.uri) { mutableStateOf<android.graphics.Bitmap?>(null) }
     var loading by remember(document.uri) { mutableStateOf(true) }
-    var error by remember(document.uri) { mutableStateOf(false) }
+    var failed by remember(document.uri) { mutableStateOf(false) }
 
     LaunchedEffect(document.uri) {
         loading = true
-        error = false
+        failed = false
         bitmap = withContext(Dispatchers.IO) {
             runCatching {
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -1014,7 +1014,7 @@ private fun ExternalImagePreviewDialog(document: DocumentFile, onDismiss: () -> 
                     ?: error("تعذر قراءة الصورة")
             }.getOrNull()
         }
-        error = bitmap == null
+        failed = bitmap == null
         loading = false
     }
     DisposableEffect(bitmap) {
@@ -1030,7 +1030,7 @@ private fun ExternalImagePreviewDialog(document: DocumentFile, onDismiss: () -> 
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     when {
                         loading -> CircularProgressIndicator()
-                        error -> Text("تعذرت معاينة هذه الصورة.", color = androidx.compose.ui.graphics.Color.White)
+                        failed -> Text("تعذرت معاينة هذه الصورة.", color = androidx.compose.ui.graphics.Color.White)
                         bitmap != null -> Image(bitmap = bitmap!!.asImageBitmap(), contentDescription = document.name, modifier = Modifier.fillMaxSize().padding(8.dp), contentScale = ContentScale.Fit)
                     }
                 }
