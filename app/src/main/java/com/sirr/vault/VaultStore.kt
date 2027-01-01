@@ -150,7 +150,7 @@ class VaultStore(context: Context) {
             return false
         }
         val segments = if (relativeParent.isBlank()) emptyList() else relativeParent.split(File.separatorChar)
-        if (segments.any { it.isBlank() || it == "." || it == ".." || it.startsWith(".") || it.contains('/') || it.contains('\\\\') }) return false
+        if (segments.any { it.isBlank() || it == "." || it == ".." || it.startsWith(".") || it.contains('/') || it.contains('\\') }) return false
         var destination = root
         for (segment in segments) {
             destination = File(destination, segment)
