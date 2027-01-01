@@ -1302,7 +1302,7 @@ private fun ExternalPdfPreviewDialog(document: DocumentFile, onDismiss: () -> Un
                         )
                         bitmap != null -> Image(
                             bitmap = bitmap!!.asImageBitmap(),
-                            contentDescription = "صفحة PDF \${pageIndex + 1}",
+                            contentDescription = "صفحة PDF ${pageIndex + 1}",
                             modifier = Modifier.fillMaxSize().padding(8.dp),
                             contentScale = ContentScale.Fit
                         )
@@ -1319,7 +1319,7 @@ private fun ExternalPdfPreviewDialog(document: DocumentFile, onDismiss: () -> Un
                             enabled = !loading && pageIndex > 0
                         ) { Text("السابقة") }
                         Text(
-                            "صفحة \${pageIndex + 1} من $pageCount",
+                            "صفحة ${pageIndex + 1} من $pageCount",
                             color = androidx.compose.ui.graphics.Color.White
                         )
                         OutlinedButton(
