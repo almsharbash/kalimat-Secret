@@ -856,6 +856,7 @@ private fun FullscreenPreviewDialog(
         }
     }
     val videoTypes = setOf("mp4", "mkv", "mov", "3gp", "webm")
+    var activeVideoView by remember(file.absolutePath) { mutableStateOf<VideoView?>(null) }
     val textTypes = setOf("txt", "csv", "json", "xml", "log", "md")
     var textContent by remember(file.absolutePath) { mutableStateOf<String?>(null) }
     var textFailed by remember(file.absolutePath) { mutableStateOf(false) }
@@ -878,6 +879,13 @@ private fun FullscreenPreviewDialog(
         onDispose {
             pdfBitmap?.recycle()
             pdfBitmap = null
+        }
+    }
+
+    DisposableEffect(file.absolutePath) {
+        onDispose {
+            activeVideoView?.stopPlayback()
+            activeVideoView = null
         }
     }
 
@@ -993,10 +1001,14 @@ private fun FullscreenPreviewDialog(
                         }
                         extension in videoTypes -> AndroidView(
                             modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
-                            factory = { ctx -> VideoView(ctx).apply {
-                                setVideoPath(file.absolutePath)
-                                setOnPreparedListener { it.isLooping = false; start() }
-                            } }
+                            factory = { ctx ->
+                                VideoView(ctx).apply {
+                                    activeVideoView = this
+                                    setVideoPath(file.absolutePath)
+                                    setOnPreparedListener { it.isLooping = false; start() }
+                                }
+                            },
+                            update = { view -> activeVideoView = view }
                         )
                         extension in textTypes -> when {
                             textFailed -> Text("تعذرت قراءة الملف النصي", color = androidx.compose.ui.graphics.Color.White)
