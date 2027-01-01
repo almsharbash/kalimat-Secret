@@ -78,13 +78,70 @@ class VaultStore(context: Context) {
         }
     }
 
-    /** Copies the original bytes directly into the local vault; no encryption. */
-    fun importFile(displayName: String, input: InputStream, password: CharArray): String {
+    /** Root of the local vault; callers may browse child folders but cannot escape it. */
+    fun rootFolder(): File = root
+
+    fun listFolders(parent: File = root): List<File> {
+        require(isVaultDirectory(parent)) { "المجلد خارج الخزنة" }
+        return parent.listFiles()
+            ?.filter { it.isDirectory && !it.name.startsWith(".") }
+            ?.sortedBy { it.name.lowercase() } ?: emptyList()
+    }
+
+    fun listFiles(parent: File = root): List<File> {
+        require(isVaultDirectory(parent)) { "المجلد خارج الخزنة" }
+        return parent.listFiles()
+            ?.filter { it.isFile && it.name.endsWith(".vault") }
+            ?.sortedByDescending { it.lastModified() } ?: emptyList()
+    }
+
+    fun listAllFiles(): List<File> {
+        val result = mutableListOf<File>()
+        fun walk(folder: File) {
+            folder.listFiles()?.forEach { child ->
+                when {
+                    child.isDirectory -> walk(child)
+                    isVaultFile(child) -> result.add(child)
+                }
+            }
+        }
+        walk(root)
+        return result.sortedByDescending { it.lastModified() }
+    }
+
+    fun createFolder(parent: File, name: String): File {
+        require(isVaultDirectory(parent)) { "المجلد الأب خارج الخزنة" }
+        val safeName = sanitizeFolderName(name)
+        require(safeName.isNotBlank()) { "اسم المجلد غير صالح" }
+        val folder = File(parent, safeName)
+        check(!folder.exists()) { "يوجد مجلد أو ملف بهذا الاسم بالفعل" }
+        check(folder.mkdir()) { "تعذر إنشاء المجلد" }
+        return folder
+    }
+
+    fun moveStoredFile(file: File, targetFolder: File): File {
+        require(isVaultFile(file)) { "الملف المصدر غير موجود داخل الخزنة" }
+        require(isVaultDirectory(targetFolder)) { "المجلد الهدف خارج الخزنة" }
+        check(targetFolder.canonicalFile != file.parentFile?.canonicalFile) { "الملف موجود بالفعل في هذا المجلد" }
+        val target = File(targetFolder, file.name)
+        check(!target.exists()) { "يوجد ملف بالاسم نفسه في المجلد الهدف" }
+        check(file.renameTo(target)) { "تعذر نقل الملف" }
+        return target
+    }
+
+    /** Copies the original bytes directly into the selected local folder; no encryption. */
+    fun importFile(
+        displayName: String,
+        input: InputStream,
+        password: CharArray,
+        folder: File = root
+    ): String {
         try {
+            require(isVaultDirectory(folder)) { "مجلد الحفظ خارج الخزنة" }
             val safe = sanitizeName(displayName)
             val id = UUID.randomUUID().toString() + "_" + safe + ".vault"
-            val target = File(root, id)
-            val temp = File(root, id + ".tmp")
+            val target = File(folder, id)
+            val temp = File(folder, id + ".tmp")
             try {
                 input.use { source ->
                     FileOutputStream(temp).use { output ->
@@ -104,10 +161,6 @@ class VaultStore(context: Context) {
         }
     }
 
-    fun listFiles(): List<File> = root.listFiles()
-        ?.filter { it.isFile && it.name.endsWith(".vault") }
-        ?.sortedByDescending { it.lastModified() } ?: emptyList()
-
     /**
      * Creates an independent byte-for-byte copy inside the vault.
      * The source remains untouched and the new file receives a fresh internal ID.
@@ -116,8 +169,9 @@ class VaultStore(context: Context) {
         require(isVaultFile(file)) { "الملف المصدر غير موجود داخل الخزنة" }
         val name = sanitizeName(displayName(file))
         val id = UUID.randomUUID().toString() + "_" + name + ".vault"
-        val target = File(root, id)
-        val temp = File(root, id + ".tmp")
+        val parent = file.parentFile ?: root
+        val target = File(parent, id)
+        val temp = File(parent, id + ".tmp")
         try {
             FileInputStream(file).use { input ->
                 FileOutputStream(temp).use { output ->
@@ -143,7 +197,7 @@ class VaultStore(context: Context) {
         val safeName = sanitizeName(newDisplayName)
         require(safeName.isNotBlank()) { "اسم الملف غير صالح" }
         val internalId = file.name.substringBefore('_')
-        val target = File(root, internalId + "_" + safeName + ".vault")
+        val target = File(file.parentFile ?: root, internalId + "_" + safeName + ".vault")
         if (target == file) return file
         check(!target.exists()) { "يوجد ملف بهذا الاسم بالفعل" }
         check(file.renameTo(target)) { "تعذرت إعادة تسمية الملف" }
@@ -151,11 +205,8 @@ class VaultStore(context: Context) {
     }
 
     fun remove(file: File): Boolean {
-        val canonicalRoot = root.canonicalFile
-        val canonicalTarget = file.canonicalFile
-        if (canonicalTarget.parentFile != canonicalRoot || !canonicalTarget.isFile ||
-            !canonicalTarget.name.endsWith(".vault")) return false
-        return canonicalTarget.delete()
+        if (!isVaultFile(file)) return false
+        return file.canonicalFile.delete()
     }
 
     /** Copies the original, unencrypted bytes to a caller-owned destination. */
@@ -175,14 +226,19 @@ class VaultStore(context: Context) {
     }
 
     /** Creates a portable ZIP backup containing the original file bytes and names. */
-    fun createBackup(target: File, files: List<File> = listFiles()) {
+    fun createBackup(target: File, files: List<File> = listAllFiles()) {
         target.parentFile?.mkdirs()
         val temp = File(target.parentFile, target.name + ".tmp")
         try {
             ZipOutputStream(FileOutputStream(temp).buffered()).use { zip ->
                 files.forEach { file ->
                     require(isVaultFile(file)) { "توجد ملفات محددة لم تعد موجودة داخل الخزنة" }
-                    val entry = ZipEntry(file.name)
+                    val rootPrefix = root.canonicalPath + File.separator
+                    val canonicalPath = file.canonicalPath
+                    require(canonicalPath.startsWith(rootPrefix)) { "مسار الملف خارج الخزنة" }
+                    val relativePath = canonicalPath.removePrefix(rootPrefix)
+                        .replace(File.separatorChar, '/')
+                    val entry = ZipEntry(relativePath)
                     zip.putNextEntry(entry)
                     FileInputStream(file).use { it.copyTo(zip) }
                     zip.closeEntry()
@@ -203,6 +259,7 @@ class VaultStore(context: Context) {
      */
     fun restoreBackup(input: InputStream): Int {
         val restoredFiles = mutableListOf<File>()
+        val createdDirectories = mutableListOf<File>()
         var expandedBytes = 0L
         var archiveEntries = 0
 
@@ -216,17 +273,33 @@ class VaultStore(context: Context) {
                     }
 
                     val name = entry.name
-                    val shouldRestore = !entry.isDirectory &&
-                        name.endsWith(".vault", ignoreCase = false) &&
-                        !name.contains('/') && !name.contains('\\') &&
-                        name != "." && name != ".."
+                    val segments = name.split('/')
+                    val safePath = !name.startsWith('/') && !name.contains('\\') &&
+                        segments.all { it.isNotBlank() && it != "." && it != ".." && !it.contains(':') }
+                    val shouldRestore = !entry.isDirectory && safePath &&
+                        segments.lastOrNull()?.endsWith(".vault", ignoreCase = false) == true
 
-                    val target = if (shouldRestore) {
-                        val originalName = name.substringAfter('_').removeSuffix(".vault")
-                        File(root, UUID.randomUUID().toString() + "_" +
+                    var target: File? = null
+                    if (shouldRestore) {
+                        var parent = root
+                        for (segment in segments.dropLast(1)) {
+                            parent = File(parent, segment)
+                            check(isVaultDirectory(parent) || !parent.exists()) {
+                                "مسار مجلد غير صالح في النسخة الاحتياطية"
+                            }
+                            if (!parent.exists()) {
+                                check(parent.mkdir()) { "تعذر إنشاء مجلد مستعاد" }
+                                createdDirectories.add(parent)
+                            } else {
+                                check(parent.isDirectory) { "يتعارض اسم مجلد مع ملف موجود" }
+                            }
+                        }
+                        val storedName = segments.last()
+                        val originalName = storedName.substringAfter('_').removeSuffix(".vault")
+                        target = File(parent, UUID.randomUUID().toString() + "_" +
                             sanitizeName(originalName) + ".vault")
-                    } else null
-                    val temp = target?.let { File(root, it.name + ".tmp") }
+                    }
+                    val temp = target?.let { File(it.parentFile, it.name + ".tmp") }
 
                     try {
                         temp?.let { check(!it.exists()) { "ملف مؤقت موجود مسبقاً" } }
@@ -262,6 +335,7 @@ class VaultStore(context: Context) {
             return restoredFiles.size
         } catch (e: Exception) {
             restoredFiles.forEach { it.delete() }
+            createdDirectories.asReversed().forEach { it.delete() }
             throw e
         }
     }
@@ -272,9 +346,28 @@ class VaultStore(context: Context) {
     fun displayName(file: File): String =
         file.name.substringAfter('_').removeSuffix(".vault").replace('_', ' ')
 
-    private fun isVaultFile(file: File): Boolean =
-        file.canonicalFile.parentFile == root.canonicalFile &&
-            file.isFile && file.name.endsWith(".vault")
+    private fun isVaultDirectory(directory: File): Boolean {
+        val canonicalRoot = root.canonicalFile
+        val canonicalDirectory = directory.canonicalFile
+        return canonicalDirectory == canonicalRoot ||
+            (canonicalDirectory.path.startsWith(canonicalRoot.path + File.separator) &&
+                canonicalDirectory.isDirectory)
+    }
+
+    private fun isVaultFile(file: File): Boolean {
+        val canonicalRoot = root.canonicalFile
+        val canonicalFile = file.canonicalFile
+        return canonicalFile.path.startsWith(canonicalRoot.path + File.separator) &&
+            canonicalFile.isFile && canonicalFile.name.endsWith(".vault")
+    }
+
+    private fun sanitizeFolderName(name: String): String =
+        name.trim()
+            .replace(Regex("[/\\\\:*?\"<>|]"), "_")
+            .replace(Regex("\\p{Cntrl}"), "_")
+            .take(80)
+            .takeUnless { it == "." || it == ".." }
+            .orEmpty()
 
     private fun sanitizeName(name: String): String =
         name.substringAfterLast('/').substringAfterLast('\\')
