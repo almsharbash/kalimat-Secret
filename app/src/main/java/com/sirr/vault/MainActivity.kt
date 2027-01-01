@@ -998,6 +998,19 @@ private fun ExternalImagePreviewDialog(document: DocumentFile, onDismiss: () -> 
     var bitmap by remember(document.uri) { mutableStateOf<android.graphics.Bitmap?>(null) }
     var loading by remember(document.uri) { mutableStateOf(true) }
     var failed by remember(document.uri) { mutableStateOf(false) }
+    var imageScale by remember(document.uri) { mutableFloatStateOf(1f) }
+    var imageOffsetX by remember(document.uri) { mutableFloatStateOf(0f) }
+    var imageOffsetY by remember(document.uri) { mutableFloatStateOf(0f) }
+    val imageTransform = rememberTransformableState { zoomChange, panChange, _ ->
+        imageScale = (imageScale * zoomChange).coerceIn(1f, 5f)
+        if (imageScale == 1f) {
+            imageOffsetX = 0f
+            imageOffsetY = 0f
+        } else {
+            imageOffsetX += panChange.x
+            imageOffsetY += panChange.y
+        }
+    }
 
     LaunchedEffect(document.uri) {
         loading = true
@@ -1005,8 +1018,10 @@ private fun ExternalImagePreviewDialog(document: DocumentFile, onDismiss: () -> 
         bitmap = withContext(Dispatchers.IO) {
             runCatching {
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                context.contentResolver.openInputStream(document.uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-                    ?: error("تعذر فتح الصورة")
+                context.contentResolver.openInputStream(document.uri)?.use {
+                    BitmapFactory.decodeStream(it, null, bounds)
+                } ?: error("تعذر فتح الصورة")
+                check(bounds.outWidth > 0 && bounds.outHeight > 0) { "صيغة الصورة غير مدعومة" }
                 var sample = 1
                 while (bounds.outWidth / sample > 2048 || bounds.outHeight / sample > 2048) sample *= 2
                 val options = BitmapFactory.Options().apply { inSampleSize = sample.coerceAtLeast(1) }
@@ -1031,7 +1046,19 @@ private fun ExternalImagePreviewDialog(document: DocumentFile, onDismiss: () -> 
                     when {
                         loading -> CircularProgressIndicator()
                         failed -> Text("تعذرت معاينة هذه الصورة.", color = androidx.compose.ui.graphics.Color.White)
-                        bitmap != null -> Image(bitmap = bitmap!!.asImageBitmap(), contentDescription = document.name, modifier = Modifier.fillMaxSize().padding(8.dp), contentScale = ContentScale.Fit)
+                        bitmap != null -> Image(
+                            bitmap = bitmap!!.asImageBitmap(),
+                            contentDescription = document.name,
+                            modifier = Modifier.fillMaxSize().padding(8.dp)
+                                .transformable(imageTransform)
+                                .graphicsLayer(
+                                    scaleX = imageScale,
+                                    scaleY = imageScale,
+                                    translationX = imageOffsetX,
+                                    translationY = imageOffsetY
+                                ),
+                            contentScale = ContentScale.Fit
+                        )
                     }
                 }
             }
