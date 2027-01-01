@@ -224,10 +224,15 @@ private fun SirrApp(store: VaultStore) {
                         }
                     }
                 }
-                message = result.fold({ "تم تصدير $it ملفاً إلى ملف ZIP الذي اخترته؛ بقيت الملفات الأصلية داخل الخزنة." }, { "تعذر التصدير: ${it.message ?: "خطأ غير معروف"}" })
+                message = result.fold(
+                    { count ->
+                        selectedFiles = emptySet()
+                        selectionMode = false
+                        "تم تصدير $count ملفاً إلى ملف ZIP الذي اخترته؛ بقيت الملفات الأصلية داخل الخزنة."
+                    },
+                    { "تعذر التصدير: ${it.message ?: "خطأ غير معروف"}" }
+                )
                 busy = false
-                selectedFiles = emptySet()
-                selectionMode = false
             }
         }
     }
