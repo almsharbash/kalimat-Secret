@@ -89,6 +89,7 @@ private fun SirrApp(store: VaultStore) {
     var tab by remember { mutableIntStateOf(0) }
     var query by remember { mutableStateOf("") }
     var sort by remember { mutableIntStateOf(0) }
+    var gridView by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     var previewFile by remember { mutableStateOf<File?>(null) }
     val scope = rememberCoroutineScope()
@@ -584,8 +585,24 @@ private fun SirrApp(store: VaultStore) {
                         }
                     }
                     OutlinedTextField(query, { query = it }, label = { Text("بحث") },                        singleLine = true, modifier = Modifier.fillMaxWidth())
-                    TextButton(onClick = { sort = (sort + 1) % 3 }) {
-                        Text("الفرز: " + listOf("الأحدث", "الاسم", "الحجم")[sort])
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(onClick = { sort = (sort + 1) % 3 }) {
+                            Icon(Icons.Default.Sort, null)
+                            Spacer(Modifier.width(5.dp))
+                            Text("الفرز: " + listOf("الأحدث", "الاسم", "الحجم")[sort])
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { gridView = true }, enabled = !gridView) {
+                                Icon(Icons.Default.GridView, "عرض شبكي")
+                            }
+                            IconButton(onClick = { gridView = false }, enabled = gridView) {
+                                Icon(Icons.Default.ViewList, "عرض قائمة")
+                            }
+                        }
                     }
                     val extensions = CATEGORIES[tab].second
                     val searchableFiles = if (query.isBlank()) all else vaultAll
@@ -635,7 +652,7 @@ private fun SirrApp(store: VaultStore) {
                         }
                     } else {
                         LazyVerticalGrid(
-                            columns = GridCells.Fixed(2),
+                            columns = GridCells.Fixed(if (gridView) 2 else 1),
                             modifier = Modifier.fillMaxWidth().heightIn(min = 220.dp, max = 360.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
