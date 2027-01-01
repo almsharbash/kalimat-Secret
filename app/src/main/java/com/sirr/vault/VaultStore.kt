@@ -380,7 +380,7 @@ class VaultStore(context: Context) {
                     val name = entry.name
                     val segments = name.split('/')
                     val safePath = !name.startsWith('/') && !name.contains('\\') &&
-                        segments.all { it.isNotBlank() && it != "." && it != ".." && !it.contains(':') }
+                        segments.all { it.isNotBlank() && it != "." && it != ".." && !it.startsWith(".") && !it.contains(':') }
                     val shouldRestore = !entry.isDirectory && safePath &&
                         segments.lastOrNull()?.endsWith(".vault", ignoreCase = false) == true
 
