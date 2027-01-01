@@ -106,6 +106,7 @@ private fun SirrApp(store: VaultStore) {
     var newFolderName by remember { mutableStateOf("") }
     var folderToRename by remember { mutableStateOf<File?>(null) }
     var folderRenameName by remember { mutableStateOf("") }
+    var showTrashDialog by remember { mutableStateOf(false) }
 
     fun lock() {
         sessionPassword?.fill('\u0000')
@@ -537,6 +538,15 @@ private fun SirrApp(store: VaultStore) {
                             }
                         }
                     }
+                    OutlinedButton(
+                        onClick = { showTrashDialog = true },
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.DeleteSweep, null)
+                        Spacer(Modifier.width(7.dp))
+                        Text("سلة المحذوفات (${store.listTrashFiles().size})")
+                    }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { backupSave.launch("Sirr-backup.zip") }, enabled = !busy, modifier = Modifier.weight(1f)) {
                             Icon(Icons.Default.Backup, null); Spacer(Modifier.width(5.dp)); Text("نسخ احتياطي")
@@ -818,7 +828,7 @@ private fun SirrApp(store: VaultStore) {
         AlertDialog(
             onDismissRequest = { confirmSelectedDelete = false },
             title = { Text("تأكيد حذف الملفات") },
-            text = { Text("سيتم حذف ${selectedFiles.size} ملفاً من الخزنة نهائياً. لا يمكن التراجع عن هذه العملية.") },
+            text = { Text("سيتم نقل ${selectedFiles.size} ملفاً إلى سلة المحذوفات. يمكنك استعادتها أو حذفها نهائياً لاحقاً.") },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -830,7 +840,7 @@ private fun SirrApp(store: VaultStore) {
                         refresh++
                         message = "تم حذف $deleted من ${targets.size} ملفاً محدداً."
                     }
-                ) { Text("حذف نهائياً", color = MaterialTheme.colorScheme.error) }
+                ) { Text("نقل إلى السلة") }
             },
             dismissButton = {
                 TextButton(onClick = { confirmSelectedDelete = false }) { Text("إلغاء") }
