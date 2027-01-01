@@ -2,6 +2,8 @@ name: Build Sirr Android APK
 on:
   push:
     branches: [ main, work, feature/local-file-manager-core ]
+  pull_request:
+    branches: [ main ]
   workflow_dispatch:
 permissions:
   contents: read
