@@ -932,8 +932,17 @@ private fun FullscreenPreviewDialog(
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     when {
                         extension in imageTypes -> {
-                            val bitmap = remember(file.absolutePath, file.lastModified()) {
-                                decodePreviewBitmap(file)
+                            val bitmap by produceState<android.graphics.Bitmap?>(
+                                initialValue = null,
+                                key1 = file.absolutePath,
+                                key2 = file.lastModified()
+                            ) {
+                                value = withContext(Dispatchers.IO) {
+                                    runCatching { decodePreviewBitmap(file) }.getOrNull()
+                                }
+                            }
+                            DisposableEffect(bitmap) {
+                                onDispose { bitmap?.recycle() }
                             }
                             if (bitmap != null) {
                                 Image(
