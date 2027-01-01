@@ -129,6 +129,29 @@ class VaultStore(context: Context) {
         return target
     }
 
+    /** Renames a vault folder without touching any of its contents. */
+    fun renameFolder(folder: File, newName: String): File {
+        require(isVaultDirectory(folder) && folder.canonicalFile != root.canonicalFile) {
+            "لا يمكن إعادة تسمية جذر الخزنة أو مجلد خارجها"
+        }
+        require(folder.isDirectory) { "العنصر المحدد ليس مجلداً" }
+        val safeName = sanitizeFolderName(newName)
+        require(safeName.isNotBlank()) { "اسم المجلد غير صالح" }
+        val parent = folder.parentFile ?: error("تعذر تحديد المجلد الأب")
+        val target = File(parent, safeName)
+        if (target.canonicalFile == folder.canonicalFile) return folder
+        check(!target.exists()) { "يوجد مجلد أو ملف بهذا الاسم بالفعل" }
+        check(folder.renameTo(target)) { "تعذرت إعادة تسمية المجلد" }
+        return target
+    }
+
+    /** Deletes only an empty folder; never recursively removes user files. */
+    fun removeEmptyFolder(folder: File): Boolean {
+        if (!isVaultDirectory(folder) || folder.canonicalFile == root.canonicalFile) return false
+        if (!folder.isDirectory || folder.list()?.isNotEmpty() != false) return false
+        return folder.delete()
+    }
+
     /** Copies the original bytes directly into the selected local folder; no encryption. */
     fun importFile(
         displayName: String,
