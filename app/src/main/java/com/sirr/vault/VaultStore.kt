@@ -218,7 +218,7 @@ class VaultStore(context: Context) {
                     val name = entry.name
                     val shouldRestore = !entry.isDirectory &&
                         name.endsWith(".vault", ignoreCase = false) &&
-                        !name.contains('/') && !name.contains('\\\\') &&
+                        !name.contains('/') && !name.contains('\\') &&
                         name != "." && name != ".."
 
                     val target = if (shouldRestore) {
