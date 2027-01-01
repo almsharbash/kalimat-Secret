@@ -99,6 +99,7 @@ private fun SirrApp(store: VaultStore) {
     var pendingExportFile by remember { mutableStateOf<File?>(null) }
     var selectionMode by remember { mutableStateOf(false) }
     var selectedFiles by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var confirmSelectedDelete by remember { mutableStateOf(false) }
 
     fun lock() {
         sessionPassword?.fill('\u0000')
@@ -456,6 +457,17 @@ private fun SirrApp(store: VaultStore) {
                             Icon(Icons.Default.Archive, null); Spacer(Modifier.width(6.dp)); Text("تصدير ${selectedFiles.size} ملفات إلى ZIP")
                         }
                     }
+                    if (selectionMode && selectedFiles.isNotEmpty()) {
+                        OutlinedButton(
+                            onClick = { confirmSelectedDelete = true },
+                            enabled = !busy,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.Delete, null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("حذف ${selectedFiles.size} ملفات محددة")
+                        }
+                    }
                     OutlinedTextField(query, { query = it }, label = { Text("بحث") },                        singleLine = true, modifier = Modifier.fillMaxWidth())
                     TextButton(onClick = { sort = (sort + 1) % 3 }) {
                         Text("الفرز: " + listOf("الأحدث", "الاسم", "الحجم")[sort])
@@ -597,6 +609,30 @@ private fun SirrApp(store: VaultStore) {
             }
         }
     }
+    if (confirmSelectedDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmSelectedDelete = false },
+            title = { Text("تأكيد حذف الملفات") },
+            text = { Text("سيتم حذف ${selectedFiles.size} ملفاً من الخزنة نهائياً. لا يمكن التراجع عن هذه العملية.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val targets = store.listFiles().filter { it.name in selectedFiles }
+                        val deleted = targets.count { store.remove(it) }
+                        selectedFiles = emptySet()
+                        selectionMode = false
+                        confirmSelectedDelete = false
+                        refresh++
+                        message = "تم حذف $deleted من ${targets.size} ملفاً محدداً."
+                    }
+                ) { Text("حذف نهائياً", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmSelectedDelete = false }) { Text("إلغاء") }
+            }
+        )
+    }
+
     if (externalBrowserOpen && externalRootUri != null && sessionPassword != null) {
         ExternalFileBrowserDialog(
             rootUri = externalRootUri!!,
