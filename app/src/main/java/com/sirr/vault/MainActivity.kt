@@ -103,6 +103,8 @@ private fun SirrApp(store: VaultStore) {
     var currentFolder by remember { mutableStateOf<File?>(null) }
     var showCreateFolder by remember { mutableStateOf(false) }
     var newFolderName by remember { mutableStateOf("") }
+    var folderToRename by remember { mutableStateOf<File?>(null) }
+    var folderRenameName by remember { mutableStateOf("") }
 
     fun lock() {
         sessionPassword?.fill('\u0000')
@@ -370,12 +372,11 @@ private fun SirrApp(store: VaultStore) {
                                     style = MaterialTheme.typography.headlineSmall,
                                     color = androidx.compose.ui.graphics.Color.White
                                 )
-                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text("Yasser-ALhussen", style = MaterialTheme.typography.titleMedium, color = androidx.compose.ui.graphics.Color(0xFF65CFFF))
-                                    Text("Daraa.sh.s", style = MaterialTheme.typography.bodySmall, color = androidx.compose.ui.graphics.Color.White)
-                                    Text("kalimat2026go@gmail.com", style = MaterialTheme.typography.bodySmall, color = androidx.compose.ui.graphics.Color.White)
-                                    Text("@2027", style = MaterialTheme.typography.bodySmall, color = androidx.compose.ui.graphics.Color.White)
-                                }
+                                Text(
+                                    "ملفاتك ومجلداتك في مساحة محلية خاصة",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = androidx.compose.ui.graphics.Color.White
+                                )
                                 Text(
                                     "Sirr  •  مساحة خاصة على جهازك",
                                     style = MaterialTheme.typography.labelSmall,
@@ -468,6 +469,7 @@ private fun SirrApp(store: VaultStore) {
                             style = MaterialTheme.typography.titleSmall
                         )
                         folders.forEach { folder ->
+                            var folderMenuExpanded by remember(folder) { mutableStateOf(false) }
                             Card(
                                 modifier = Modifier.fillMaxWidth(),
                                 onClick = {
@@ -497,6 +499,38 @@ private fun SirrApp(store: VaultStore) {
                                     Icon(Icons.Default.Folder, null, tint = androidx.compose.ui.graphics.Color(0xFFFFC247))
                                     Spacer(Modifier.width(10.dp))
                                     Text(folder.name, modifier = Modifier.weight(1f), maxLines = 1)
+                                    Box {
+                                        IconButton(onClick = { folderMenuExpanded = true }, enabled = !busy) {
+                                            Icon(Icons.Default.MoreVert, "خيارات المجلد")
+                                        }
+                                        DropdownMenu(
+                                            expanded = folderMenuExpanded,
+                                            onDismissRequest = { folderMenuExpanded = false }
+                                        ) {
+                                            DropdownMenuItem(
+                                                text = { Text("إعادة تسمية") },
+                                                leadingIcon = { Icon(Icons.Default.Edit, null) },
+                                                onClick = {
+                                                    folderMenuExpanded = false
+                                                    folderToRename = folder
+                                                    folderRenameName = folder.name
+                                                }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("حذف المجلد الفارغ") },
+                                                leadingIcon = { Icon(Icons.Default.DeleteOutline, null) },
+                                                onClick = {
+                                                    folderMenuExpanded = false
+                                                    if (store.removeEmptyFolder(folder)) {
+                                                        refresh++
+                                                        message = "تم حذف المجلد الفارغ."
+                                                    } else {
+                                                        message = "لم يُحذف المجلد: يجب أن يكون فارغاً. لم تُحذف أي ملفات."
+                                                    }
+                                                }
+                                            )
+                                        }
+                                    }
                                     Icon(Icons.Default.ChevronLeft, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
@@ -690,6 +724,43 @@ private fun SirrApp(store: VaultStore) {
             }
         }
     }
+    if (folderToRename != null) {
+        AlertDialog(
+            onDismissRequest = { folderToRename = null },
+            title = { Text("إعادة تسمية المجلد") },
+            text = {
+                OutlinedTextField(
+                    value = folderRenameName,
+                    onValueChange = { folderRenameName = it },
+                    label = { Text("الاسم الجديد") },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val selectedFolder = folderToRename
+                        if (selectedFolder != null) {
+                            runCatching { store.renameFolder(selectedFolder, folderRenameName) }
+                                .onSuccess {
+                                    folderToRename = null
+                                    refresh++
+                                    message = "تمت إعادة تسمية المجلد."
+                                }
+                                .onFailure {
+                                    message = "تعذرت إعادة تسمية المجلد: ${it.message ?: "خطأ غير معروف"}"
+                                }
+                        }
+                    },
+                    enabled = folderRenameName.isNotBlank()
+                ) { Text("حفظ") }
+            },
+            dismissButton = {
+                TextButton(onClick = { folderToRename = null }) { Text("إلغاء") }
+            }
+        )
+    }
+
     if (showCreateFolder) {
         AlertDialog(
             onDismissRequest = { showCreateFolder = false },
