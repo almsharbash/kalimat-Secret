@@ -474,7 +474,7 @@ private fun SirrApp(store: VaultStore) {
                                 modifier = Modifier.fillMaxWidth(),
                                 onClick = {
                                     if (selectionMode && selectedFiles.isNotEmpty()) {
-                                        val targets = all.filter { it.name in selectedFiles }
+                                        val targets = store.listAllFiles().filter { it.name in selectedFiles }
                                         val moved = targets.count { file ->
                                             runCatching { store.moveStoredFile(file, folder) }.isSuccess
                                         }
@@ -588,7 +588,8 @@ private fun SirrApp(store: VaultStore) {
                         Text("الفرز: " + listOf("الأحدث", "الاسم", "الحجم")[sort])
                     }
                     val extensions = CATEGORIES[tab].second
-                    val files = all.filter {
+                    val searchableFiles = if (query.isBlank()) all else vaultAll
+                    val files = searchableFiles.filter {
                         val n = store.displayName(it)
                         n.contains(query, true) &&
                             (extensions.isEmpty() || n.substringAfterLast('.', "").lowercase() in extensions)
