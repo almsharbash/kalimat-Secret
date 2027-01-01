@@ -100,6 +100,9 @@ private fun SirrApp(store: VaultStore) {
     var selectionMode by remember { mutableStateOf(false) }
     var selectedFiles by remember { mutableStateOf<Set<String>>(emptySet()) }
     var confirmSelectedDelete by remember { mutableStateOf(false) }
+    var currentFolder by remember { mutableStateOf<File?>(null) }
+    var showCreateFolder by remember { mutableStateOf(false) }
+    var newFolderName by remember { mutableStateOf("") }
 
     fun lock() {
         sessionPassword?.fill('\u0000')
@@ -140,7 +143,7 @@ private fun SirrApp(store: VaultStore) {
                                 if (i >= 0 && c.moveToFirst()) c.getString(i) else null
                             } ?: "private_file"
                             context.contentResolver.openInputStream(uri)!!.use {
-                                store.importFile(name, it, key.copyOf())
+                                store.importFile(name, it, key.copyOf(), currentFolder ?: store.rootFolder())
                             }
                         }.isSuccess
                     }
@@ -192,7 +195,7 @@ private fun SirrApp(store: VaultStore) {
                             context.contentResolver.openOutputStream(uri)?.use { output ->
                                 temp.inputStream().use { it.copyTo(output) }
                             } ?: error("تعذر فتح وجهة النسخ الاحتياطي")
-                            store.listFiles().size
+                            store.listAllFiles().size
                         } finally {
                             // Always remove the temporary archive, including on export failure.
                             temp.delete()
@@ -206,7 +209,7 @@ private fun SirrApp(store: VaultStore) {
     }
     val selectedBackupSave = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if (uri != null) {
-            val chosen = store.listFiles().filter { it.name in selectedFiles }
+            val chosen = store.listAllFiles().filter { it.name in selectedFiles }
             busy = true
             scope.launch {
                 val result = withContext(Dispatchers.IO) {
@@ -339,8 +342,11 @@ private fun SirrApp(store: VaultStore) {
                     ) { Text(if (store.hasPassword()) "فتح الخزنة" else "إنشاء الخزنة") }
                     Text("حفظ محلي دون تشفير • كلمة المرور لقفل الدخول فقط", style = MaterialTheme.typography.bodySmall)
                 } else {
-                    val all = remember(refresh) { store.listFiles() }
-                    val usedBytes = all.sumOf { it.length() }
+                    val activeFolder = currentFolder ?: store.rootFolder()
+                    val all = remember(refresh, currentFolder) { store.listFiles(activeFolder) }
+                    val vaultAll = remember(refresh) { store.listAllFiles() }
+                    val folders = remember(refresh, currentFolder) { store.listFolders(activeFolder) }
+                    val usedBytes = vaultAll.sumOf { it.length() }
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(
@@ -392,7 +398,7 @@ private fun SirrApp(store: VaultStore) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Icon(Icons.Default.Folder, null, tint = androidx.compose.ui.graphics.Color(0xFFFFC247))
                                 Text("العناصر المحفوظة", style = MaterialTheme.typography.labelMedium)
-                                Text("${all.size} ملف", style = MaterialTheme.typography.titleLarge)
+                                Text("${vaultAll.size} ملف", style = MaterialTheme.typography.titleLarge)
                             }
                             Box(
                                 Modifier.width(1.dp).height(48.dp).background(
@@ -425,6 +431,76 @@ private fun SirrApp(store: VaultStore) {
                         Icon(Icons.Default.FolderOpen, null)
                         Spacer(Modifier.width(8.dp))
                         Text("تصفح ملفات الهاتف وبطاقة الذاكرة")
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("المجلد الحالي", style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(currentFolder?.name ?: "الرئيسية", style = MaterialTheme.typography.titleMedium)
+                        }
+                        if (currentFolder != null) {
+                            TextButton(onClick = {
+                                val parent = currentFolder?.parentFile
+                                currentFolder = if (parent == store.rootFolder()) null else parent
+                                selectedFiles = emptySet()
+                                selectionMode = false
+                            }) {
+                                Icon(Icons.Default.ArrowUpward, null)
+                                Spacer(Modifier.width(4.dp))
+                                Text("للأعلى")
+                            }
+                        }
+                        TextButton(onClick = { newFolderName = ""; showCreateFolder = true }, enabled = !busy) {
+                            Icon(Icons.Default.CreateNewFolder, null)
+                            Spacer(Modifier.width(4.dp))
+                            Text("مجلد")
+                        }
+                    }
+                    if (folders.isNotEmpty()) {
+                        Text(
+                            if (selectionMode && selectedFiles.isNotEmpty())
+                                "اختر مجلداً لنقل الملفات المحددة إليه"
+                            else "المجلدات",
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        folders.forEach { folder ->
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    if (selectionMode && selectedFiles.isNotEmpty()) {
+                                        val targets = all.filter { it.name in selectedFiles }
+                                        val moved = targets.count { file ->
+                                            runCatching { store.moveStoredFile(file, folder) }.isSuccess
+                                        }
+                                        selectedFiles = emptySet()
+                                        selectionMode = false
+                                        refresh++
+                                        message = "تم نقل $moved من ${targets.size} ملفاً إلى «${folder.name}»."
+                                    } else {
+                                        currentFolder = folder
+                                        query = ""
+                                        tab = 0
+                                        selectedFiles = emptySet()
+                                        selectionMode = false
+                                    }
+                                },
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                            ) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Default.Folder, null, tint = androidx.compose.ui.graphics.Color(0xFFFFC247))
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(folder.name, modifier = Modifier.weight(1f), maxLines = 1)
+                                    Icon(Icons.Default.ChevronLeft, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { backupSave.launch("Sirr-backup.zip") }, enabled = !busy, modifier = Modifier.weight(1f)) {
@@ -614,6 +690,41 @@ private fun SirrApp(store: VaultStore) {
             }
         }
     }
+    if (showCreateFolder) {
+        AlertDialog(
+            onDismissRequest = { showCreateFolder = false },
+            title = { Text("إنشاء مجلد جديد") },
+            text = {
+                OutlinedTextField(
+                    value = newFolderName,
+                    onValueChange = { newFolderName = it },
+                    label = { Text("اسم المجلد") },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        runCatching {
+                            store.createFolder(currentFolder ?: store.rootFolder(), newFolderName)
+                        }.onSuccess {
+                            showCreateFolder = false
+                            newFolderName = ""
+                            refresh++
+                            message = "تم إنشاء المجلد."
+                        }.onFailure {
+                            message = "تعذر إنشاء المجلد: ${it.message ?: "خطأ غير معروف"}"
+                        }
+                    },
+                    enabled = newFolderName.isNotBlank()
+                ) { Text("إنشاء") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCreateFolder = false }) { Text("إلغاء") }
+            }
+        )
+    }
+
     if (confirmSelectedDelete) {
         AlertDialog(
             onDismissRequest = { confirmSelectedDelete = false },
@@ -622,7 +733,7 @@ private fun SirrApp(store: VaultStore) {
             confirmButton = {
                 TextButton(
                     onClick = {
-                        val targets = store.listFiles().filter { it.name in selectedFiles }
+                        val targets = store.listAllFiles().filter { it.name in selectedFiles }
                         val deleted = targets.count { store.remove(it) }
                         selectedFiles = emptySet()
                         selectionMode = false
@@ -650,7 +761,9 @@ private fun SirrApp(store: VaultStore) {
                         val result = withContext(Dispatchers.IO) {
                             runCatching {
                                 val displayName = document.name ?: "private_file"
-                                context.contentResolver.openInputStream(document.uri)?.use { input -> store.importFile(displayName, input, key) }
+                                context.contentResolver.openInputStream(document.uri)?.use { input ->
+                                    store.importFile(displayName, input, key, currentFolder ?: store.rootFolder())
+                                }
                                     ?: error("تعذر قراءة الملف المحدد")
                                 displayName
                             }
@@ -668,7 +781,7 @@ private fun SirrApp(store: VaultStore) {
     previewFile?.let { selected ->
         FullscreenPreviewDialog(
             file = selected,
-            imageFiles = store.listFiles().filter { file ->
+            imageFiles = store.listAllFiles().filter { file ->
                 store.displayName(file).substringAfterLast(".", "").lowercase() in
                     setOf("jpg", "jpeg", "png", "webp", "bmp", "heic")
             },
