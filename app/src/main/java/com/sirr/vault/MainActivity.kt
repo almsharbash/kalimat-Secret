@@ -1103,6 +1103,7 @@ private fun ExternalFileBrowserDialog(
     var entries by remember(currentUri, refresh) { mutableStateOf<List<DocumentFile>?>(null) }
     var loadError by remember(currentUri, refresh) { mutableStateOf<String?>(null) }
     var previewDocument by remember { mutableStateOf<DocumentFile?>(null) }
+    var previewPdfDocument by remember { mutableStateOf<DocumentFile?>(null) }
 
     // Storage providers can be slow, especially on SD cards and large folders.
     // Enumerate off the main thread so the dialog remains responsive.
@@ -1173,6 +1174,10 @@ private fun ExternalFileBrowserDialog(
                                         IconButton(onClick = { previewDocument = entry }) {
                                             Icon(Icons.Default.Image, "معاينة الصورة")
                                         }
+                                    } else if (entry.type == "application/pdf" || entryExtension == "pdf") {
+                                        IconButton(onClick = { previewPdfDocument = entry }) {
+                                            Icon(Icons.Default.PictureAsPdf, "معاينة PDF")
+                                        }
                                     }
                                     IconButton(onClick = { openExternalDocument(context, entry) }) {
                                         Icon(Icons.Default.OpenInNew, "فتح الملف")
@@ -1202,5 +1207,129 @@ private fun ExternalFileBrowserDialog(
     previewDocument?.let { document ->
         ExternalImagePreviewDialog(document = document, onDismiss = { previewDocument = null })
     }
+    previewPdfDocument?.let { document ->
+        ExternalPdfPreviewDialog(document = document, onDismiss = { previewPdfDocument = null })
+    }
     }
 }
+
+/** Renders a phone/SD-card PDF directly from its read-only content URI. */
+@Composable
+private fun ExternalPdfPreviewDialog(document: DocumentFile, onDismiss: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var pageIndex by remember(document.uri) { mutableIntStateOf(0) }
+    var pageCount by remember(document.uri) { mutableIntStateOf(0) }
+    var bitmap by remember(document.uri) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var loading by remember(document.uri) { mutableStateOf(true) }
+    var failed by remember(document.uri) { mutableStateOf(false) }
+
+    LaunchedEffect(document.uri, pageIndex) {
+        loading = true
+        failed = false
+        val result = withContext(Dispatchers.IO) {
+            runCatching {
+                val descriptor = context.contentResolver.openFileDescriptor(document.uri, "r")
+                    ?: error("تعذر فتح ملف PDF")
+                descriptor.use { pfd ->
+                    PdfRenderer(pfd).use { renderer ->
+                        require(renderer.pageCount > 0) { "ملف PDF لا يحتوي صفحات" }
+                        val safeIndex = pageIndex.coerceIn(0, renderer.pageCount - 1)
+                        renderer.openPage(safeIndex).use { page ->
+                            val targetWidth = 1600
+                            val targetHeight = (targetWidth.toFloat() * page.height / page.width)
+                                .toInt().coerceAtLeast(1)
+                            val rendered = android.graphics.Bitmap.createBitmap(
+                                targetWidth, targetHeight, android.graphics.Bitmap.Config.ARGB_8888
+                            )
+                            rendered.eraseColor(android.graphics.Color.WHITE)
+                            page.render(rendered, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            Triple(rendered, renderer.pageCount, safeIndex)
+                        }
+                    }
+                }
+            }
+        }
+        result.fold(
+            { (rendered, count, safeIndex) ->
+                bitmap?.recycle()
+                bitmap = rendered
+                pageCount = count
+                pageIndex = safeIndex
+                failed = false
+            },
+            {
+                bitmap?.recycle()
+                bitmap = null
+                failed = true
+            }
+        )
+        loading = false
+    }
+
+    DisposableEffect(document.uri) {
+        onDispose {
+            bitmap?.recycle()
+            bitmap = null
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    ) {
+        Surface(Modifier.fillMaxSize(), color = androidx.compose.ui.graphics.Color(0xFF030914)) {
+            Column(Modifier.fillMaxSize()) {
+                Row(
+                    Modifier.fillMaxWidth()
+                        .background(androidx.compose.ui.graphics.Color(0xFF10264A))
+                        .padding(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, "إغلاق المعاينة") }
+                    Text(
+                        document.name ?: "معاينة PDF",
+                        Modifier.weight(1f),
+                        color = androidx.compose.ui.graphics.Color.White,
+                        maxLines = 1
+                    )
+                }
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    when {
+                        loading -> CircularProgressIndicator()
+                        failed -> Text(
+                            "تعذرت معاينة ملف PDF. قد يكون الملف تالفاً أو محمياً أو غير مدعوم.",
+                            color = androidx.compose.ui.graphics.Color.White
+                        )
+                        bitmap != null -> Image(
+                            bitmap = bitmap!!.asImageBitmap(),
+                            contentDescription = "صفحة PDF \${pageIndex + 1}",
+                            modifier = Modifier.fillMaxSize().padding(8.dp),
+                            contentScale = ContentScale.Fit
+                        )
+                    }
+                }
+                if (pageCount > 0 && !failed) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(12.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(
+                            onClick = { pageIndex = (pageIndex - 1).coerceAtLeast(0) },
+                            enabled = !loading && pageIndex > 0
+                        ) { Text("السابقة") }
+                        Text(
+                            "صفحة \${pageIndex + 1} من $pageCount",
+                            color = androidx.compose.ui.graphics.Color.White
+                        )
+                        OutlinedButton(
+                            onClick = { pageIndex = (pageIndex + 1).coerceAtMost(pageCount - 1) },
+                            enabled = !loading && pageIndex < pageCount - 1
+                        ) { Text("التالية") }
+                    }
+                }
+            }
+        }
+    }
+}
+
