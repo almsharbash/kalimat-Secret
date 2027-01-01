@@ -211,7 +211,7 @@ class VaultStore(context: Context) {
                     val entry = zip.nextEntry ?: break
                     val name = entry.name
                     if (!entry.isDirectory && name.endsWith(".vault", ignoreCase = false) &&
-                        !name.contains('/') && !name.contains('\\\\') &&
+                        !name.contains('/') && !name.contains('\\') &&
                         name != "." && name != "..") {
                         vaultEntries++
                         check(vaultEntries <= MAX_BACKUP_ENTRIES) {
