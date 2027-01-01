@@ -657,7 +657,7 @@ private fun SirrApp(store: VaultStore) {
                         }
                     }
                     val extensions = CATEGORIES[tab].second
-                    val searchableFiles = if (query.isBlank()) all else vaultAll
+                    val searchableFiles = if (query.isNotBlank() || showFavoritesOnly) vaultAll else all
                     val files = searchableFiles.filter {
                         val n = store.displayName(it)
                         val favoriteMatch = !showFavoritesOnly || it.name.substringBefore("_") in favoriteIds
@@ -685,6 +685,7 @@ private fun SirrApp(store: VaultStore) {
                                 Text(
                                     when {
                                         query.isNotBlank() -> "لا توجد نتائج تطابق «" + query + "»"
+                                        showFavoritesOnly -> "لم تضف ملفات إلى المفضلة بعد"
                                         tab != 0 -> "لا توجد ملفات في قسم " + CATEGORIES[tab].first
                                         else -> "الخزنة فارغة"
                                     },
