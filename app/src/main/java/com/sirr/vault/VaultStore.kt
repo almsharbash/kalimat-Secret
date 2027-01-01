@@ -203,54 +203,60 @@ class VaultStore(context: Context) {
      */
     fun restoreBackup(input: InputStream): Int {
         val restoredFiles = mutableListOf<File>()
-        var restoredBytes = 0L
-        var vaultEntries = 0
+        var expandedBytes = 0L
+        var archiveEntries = 0
+
         try {
             ZipInputStream(input.buffered()).use { zip ->
                 while (true) {
                     val entry = zip.nextEntry ?: break
-                    val name = entry.name
-                    if (!entry.isDirectory && name.endsWith(".vault", ignoreCase = false) &&
-                        !name.contains('/') && !name.contains('\\') &&
-                        name != "." && name != "..") {
-                        vaultEntries++
-                        check(vaultEntries <= MAX_BACKUP_ENTRIES) {
-                            "تحتوي النسخة الاحتياطية على عدد ملفات يتجاوز الحد المسموح"
-                        }
-                        if (entry.size > MAX_BACKUP_ENTRY_BYTES) {
-                            throw IllegalArgumentException("حجم أحد الملفات داخل النسخة الاحتياطية يتجاوز الحد المسموح")
-                        }
+                    archiveEntries++
+                    check(archiveEntries <= MAX_BACKUP_ENTRIES) {
+                        "تحتوي النسخة الاحتياطية على عدد مدخلات يتجاوز الحد المسموح"
+                    }
 
+                    val name = entry.name
+                    val shouldRestore = !entry.isDirectory &&
+                        name.endsWith(".vault", ignoreCase = false) &&
+                        !name.contains('/') && !name.contains('\\\\') &&
+                        name != "." && name != ".."
+
+                    val target = if (shouldRestore) {
                         val originalName = name.substringAfter('_').removeSuffix(".vault")
-                        val target = File(root, UUID.randomUUID().toString() + "_" +
+                        File(root, UUID.randomUUID().toString() + "_" +
                             sanitizeName(originalName) + ".vault")
-                        val temp = File(root, target.name + ".tmp")
-                        try {
-                            FileOutputStream(temp).use { output ->
-                                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                                var entryBytes = 0L
-                                while (true) {
-                                    val count = zip.read(buffer)
-                                    if (count < 0) break
-                                    entryBytes += count
-                                    restoredBytes += count
-                                    check(entryBytes <= MAX_BACKUP_ENTRY_BYTES &&
-                                        restoredBytes <= MAX_BACKUP_TOTAL_BYTES) {
-                                        "حجم البيانات المستعادة يتجاوز الحد المسموح"
-                                    }
-                                    output.write(buffer, 0, count)
+                    } else null
+                    val temp = target?.let { File(root, it.name + ".tmp") }
+
+                    try {
+                        temp?.let { check(!it.exists()) { "ملف مؤقت موجود مسبقاً" } }
+                        FileOutputStreamOrNull(temp).use { output ->
+                            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                            var entryBytes = 0L
+                            while (true) {
+                                val count = zip.read(buffer)
+                                if (count < 0) break
+                                entryBytes += count
+                                expandedBytes += count
+                                check(entryBytes <= MAX_BACKUP_ENTRY_BYTES &&
+                                    expandedBytes <= MAX_BACKUP_TOTAL_BYTES) {
+                                    "حجم البيانات داخل النسخة الاحتياطية يتجاوز الحد المسموح"
                                 }
-                                output.fd.sync()
+                                output?.write(buffer, 0, count)
                             }
+                            output?.fd?.sync()
+                        }
+                        if (target != null && temp != null) {
                             check(temp.renameTo(target)) { "تعذر استعادة أحد الملفات" }
                             restoredFiles.add(target)
-                        } catch (e: Exception) {
-                            temp.delete()
-                            target.delete()
-                            throw e
                         }
+                    } catch (e: Exception) {
+                        temp?.delete()
+                        target?.delete()
+                        throw e
+                    } finally {
+                        zip.closeEntry()
                     }
-                    zip.closeEntry()
                 }
             }
             return restoredFiles.size
@@ -259,6 +265,9 @@ class VaultStore(context: Context) {
             throw e
         }
     }
+
+    private fun FileOutputStreamOrNull(file: File?): FileOutputStream? =
+        file?.let { FileOutputStream(it) }
 
     fun displayName(file: File): String =
         file.name.substringAfter('_').removeSuffix(".vault").replace('_', ' ')
