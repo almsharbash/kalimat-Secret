@@ -992,6 +992,26 @@ private fun cleanupOldExports(context: Context) {
 }
 
 
+/** Opens a selected phone/SD-card document with an installed viewer without copying or modifying it. */
+private fun openExternalDocument(context: Context, document: DocumentFile) {
+    try {
+        check(document.isFile) { "العنصر المحدد ليس ملفاً" }
+        val extension = document.name?.substringAfterLast('.', "")?.lowercase().orEmpty()
+        val mime = context.contentResolver.getType(document.uri)
+            ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)
+            ?: "*/*"
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(document.uri, mime)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(intent, "فتح الملف باستخدام"))
+    } catch (_: ActivityNotFoundException) {
+        android.widget.Toast.makeText(context, "لا يوجد تطبيق مثبت لفتح هذا النوع من الملفات", android.widget.Toast.LENGTH_LONG).show()
+    } catch (error: Exception) {
+        android.widget.Toast.makeText(context, "تعذر فتح الملف: ${error.message ?: "خطأ غير معروف"}", android.widget.Toast.LENGTH_LONG).show()
+    }
+}
+
 @Composable
 private fun ExternalFileBrowserDialog(
     rootUri: Uri,
@@ -1070,7 +1090,12 @@ private fun ExternalFileBrowserDialog(
                                 if (entry.isDirectory) {
                                     IconButton(onClick = { navigationStack = navigationStack + entry.uri; refresh++ }) { Icon(Icons.Default.ChevronRight, "فتح المجلد") }
                                 } else {
-                                    IconButton(onClick = { onImport(entry) }) { Icon(Icons.Default.FileDownload, "استيراد إلى الخزنة") }
+                                    IconButton(onClick = { openExternalDocument(context, entry) }) {
+                                        Icon(Icons.Default.OpenInNew, "فتح الملف")
+                                    }
+                                    IconButton(onClick = { onImport(entry) }) {
+                                        Icon(Icons.Default.FileDownload, "استيراد إلى الخزنة")
+                                    }
                                 }
                             }
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
