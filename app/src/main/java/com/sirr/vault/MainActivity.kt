@@ -84,6 +84,7 @@ private fun SirrApp(store: VaultStore) {
     var message by remember { mutableStateOf("") }
     var refresh by remember { mutableIntStateOf(0) }
     val context = androidx.compose.ui.platform.LocalContext.current
+    val fileManager = remember(store) { LocalVaultFileManager(store) }
     val launcherComponent = remember(context) {
         ComponentName(context.packageName, "com.sirr.vault.LauncherAlias")
     }
@@ -353,7 +354,7 @@ private fun SirrApp(store: VaultStore) {
                     Text("حفظ محلي دون تشفير • كلمة المرور لقفل الدخول فقط", style = MaterialTheme.typography.bodySmall)
                 } else {
                     val activeFolder = currentFolder ?: store.rootFolder()
-                    val all = remember(refresh, currentFolder) { store.listFiles(activeFolder) }
+                    val all = remember(refresh, currentFolder) { fileManager.list(folder = activeFolder).map { it.file } }
                     val vaultAll = remember(refresh) { store.listAllFiles() }
                     val folders = remember(refresh, currentFolder) { store.listFolders(activeFolder) }
                     val usedBytes = vaultAll.sumOf { it.length() }
