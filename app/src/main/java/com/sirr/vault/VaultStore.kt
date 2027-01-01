@@ -102,6 +102,48 @@ class VaultStore(context: Context) {
         ?.filter { it.isFile && it.name.endsWith(".vault") }
         ?.sortedByDescending { it.lastModified() } ?: emptyList()
 
+    /**
+     * Creates an independent byte-for-byte copy inside the vault.
+     * The source remains untouched and the new file receives a fresh internal ID.
+     */
+    fun copyStoredFile(file: File): File {
+        require(isVaultFile(file)) { "الملف المصدر غير موجود داخل الخزنة" }
+        val name = sanitizeName(displayName(file))
+        val id = UUID.randomUUID().toString() + "_" + name + ".vault"
+        val target = File(root, id)
+        val temp = File(root, id + ".tmp")
+        try {
+            FileInputStream(file).use { input ->
+                FileOutputStream(temp).use { output ->
+                    input.copyTo(output)
+                    output.fd.sync()
+                }
+            }
+            check(temp.renameTo(target)) { "تعذر إنشاء نسخة الملف داخل الخزنة" }
+            return target
+        } catch (e: Exception) {
+            temp.delete()
+            target.delete()
+            throw e
+        }
+    }
+
+    /**
+     * Renames the display name without changing the file contents or internal identity.
+     * The operation is an atomic same-directory rename and refuses to overwrite a file.
+     */
+    fun renameStoredFile(file: File, newDisplayName: String): File {
+        require(isVaultFile(file)) { "الملف غير موجود داخل الخزنة" }
+        val safeName = sanitizeName(newDisplayName)
+        require(safeName.isNotBlank()) { "اسم الملف غير صالح" }
+        val internalId = file.name.substringBefore('_')
+        val target = File(root, internalId + "_" + safeName + ".vault")
+        if (target == file) return file
+        check(!target.exists()) { "يوجد ملف بهذا الاسم بالفعل" }
+        check(file.renameTo(target)) { "تعذرت إعادة تسمية الملف" }
+        return target
+    }
+
     fun remove(file: File): Boolean {
         val canonicalRoot = root.canonicalFile
         val canonicalTarget = file.canonicalFile
