@@ -839,7 +839,7 @@ private fun FullscreenPreviewDialog(
                     when {
                         extension in imageTypes -> {
                             val bitmap = remember(file.absolutePath, file.lastModified()) {
-                                BitmapFactory.decodeFile(file.absolutePath)
+                                decodePreviewBitmap(file)
                             }
                             if (bitmap != null) {
                                 Image(
@@ -1361,3 +1361,24 @@ private fun ExternalPdfPreviewDialog(document: DocumentFile, onDismiss: () -> Un
     }
 }
 
+/**
+ * Decode a bounded preview bitmap instead of loading a full-resolution photo into memory.
+ * This avoids large-image OutOfMemory crashes while keeping the original vault file untouched.
+ */
+private fun decodePreviewBitmap(file: File): android.graphics.Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.absolutePath, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+    var sampleSize = 1
+    while (bounds.outWidth / sampleSize > 2560 || bounds.outHeight / sampleSize > 2560) {
+        sampleSize *= 2
+    }
+    return BitmapFactory.decodeFile(
+        file.absolutePath,
+        BitmapFactory.Options().apply {
+            inSampleSize = sampleSize.coerceAtLeast(1)
+            inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+        }
+    )
+}
