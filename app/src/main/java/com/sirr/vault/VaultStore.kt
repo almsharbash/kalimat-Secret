@@ -95,13 +95,47 @@ class VaultStore(context: Context) {
             ?.sortedByDescending { it.lastModified() } ?: emptyList()
     }
 
+    private val trashFolder: File
+        get() = File(root, ".trash")
+
+    fun listTrashFiles(): List<File> {
+        val trash = trashFolder
+        if (!trash.isDirectory) return emptyList()
+        return trash.listFiles()?.filter { isVaultFile(it) }
+            ?.sortedByDescending { it.lastModified() } ?: emptyList()
+    }
+
+    fun moveToTrash(file: File): Boolean {
+        if (!isVaultFile(file)) return false
+        val trash = trashFolder
+        if (!trash.exists() && !trash.mkdir()) return false
+        val target = File(trash, file.name)
+        if (target.exists()) return false
+        return file.renameTo(target)
+    }
+
+    fun restoreFromTrash(file: File, targetFolder: File = root): Boolean {
+        if (!isVaultFile(file) || file.parentFile?.canonicalFile != trashFolder.canonicalFile ||
+            !isVaultDirectory(targetFolder)) return false
+        val target = File(targetFolder, file.name)
+        if (target.exists()) return false
+        return file.renameTo(target)
+    }
+
+    fun deletePermanently(file: File): Boolean {
+        if (!isVaultFile(file) || file.parentFile?.canonicalFile != trashFolder.canonicalFile) return false
+        return file.delete()
+    }
+
     fun listAllFiles(): List<File> {
         val result = mutableListOf<File>()
         fun walk(folder: File) {
             folder.listFiles()?.forEach { child ->
                 when {
-                    child.isDirectory -> walk(child)
-                    isVaultFile(child) -> result.add(child)
+                    child.isDirectory && child.canonicalFile != trashFolder.canonicalFile &&
+                        !child.name.startsWith(".") -> walk(child)
+                    isVaultFile(child) && child.parentFile?.canonicalFile != trashFolder.canonicalFile ->
+                        result.add(child)
                 }
             }
         }
@@ -227,10 +261,8 @@ class VaultStore(context: Context) {
         return target
     }
 
-    fun remove(file: File): Boolean {
-        if (!isVaultFile(file)) return false
-        return file.canonicalFile.delete()
-    }
+    /** Moves a file to the private recycle bin; bytes remain unchanged and recoverable. */
+    fun remove(file: File): Boolean = moveToTrash(file)
 
     /** Copies the original, unencrypted bytes to a caller-owned destination. */
     fun exportToFile(file: File, target: File, password: CharArray) {
