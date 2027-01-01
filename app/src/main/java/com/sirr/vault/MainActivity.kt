@@ -684,16 +684,21 @@ private fun VaultFileTile(file: File, name: String, onOpen: () -> Unit, onExport
     val extension = name.substringAfterLast('.', "").lowercase()
     val isImage = extension in setOf("jpg", "jpeg", "png", "gif", "webp", "heic")
     val isVideo = extension in setOf("mp4", "mkv", "mov", "3gp", "webm")
-    val bitmap = remember(file.absolutePath, file.lastModified()) {
-        when {
-            isImage -> runCatching {
-                val options = BitmapFactory.Options().apply { inSampleSize = 4 }
-                BitmapFactory.decodeFile(file.absolutePath, options)
-            }.getOrNull()
-            isVideo -> runCatching {
-                ThumbnailUtils.createVideoThumbnail(file.absolutePath, MediaStore.Images.Thumbnails.MINI_KIND)
-            }.getOrNull()
-            else -> null
+    // Decode thumbnails off the main thread. Image decoding uses the same bounded
+    // sampler as the fullscreen preview so very large originals cannot exhaust UI memory.
+    val bitmap by produceState<android.graphics.Bitmap?>(
+        initialValue = null,
+        key1 = file.absolutePath,
+        key2 = file.lastModified()
+    ) {
+        value = withContext(Dispatchers.IO) {
+            when {
+                isImage -> runCatching { decodePreviewBitmap(file) }.getOrNull()
+                isVideo -> runCatching {
+                    ThumbnailUtils.createVideoThumbnail(file.absolutePath, MediaStore.Images.Thumbnails.MINI_KIND)
+                }.getOrNull()
+                else -> null
+            }
         }
     }
     val icon = when (extension) {
