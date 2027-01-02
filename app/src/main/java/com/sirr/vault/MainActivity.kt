@@ -154,7 +154,7 @@ private fun SirrApp(store: VaultStore) {
                                 if (i >= 0 && c.moveToFirst()) c.getString(i) else null
                             } ?: "private_file"
                             context.contentResolver.openInputStream(uri)!!.use {
-                                store.importFile(name, it, key.copyOf(), currentFolder ?: store.rootFolder())
+                                fileManager.importFile(name, it, key.copyOf(), currentFolder ?: store.rootFolder())
                             }
                         }.isSuccess
                     }
@@ -184,7 +184,7 @@ private fun SirrApp(store: VaultStore) {
                     }
                 }
                 message = result.fold(
-                    { "تم نسخ «${store.displayName(source)}» إلى المكان الذي اخترته. بقي الأصل داخل الخزنة." },
+                    { "تم نسخ «${fileManager.displayName(source)}» إلى المكان الذي اخترته. بقي الأصل داخل الخزنة." },
                     { "تعذر نسخ الملف: ${it.message ?: "خطأ غير معروف"}" }
                 )
                 busy = false
@@ -202,11 +202,11 @@ private fun SirrApp(store: VaultStore) {
                     runCatching {
                         val temp = File(context.cacheDir, "sirr-backup-" + UUID.randomUUID().toString() + ".zip")
                         try {
-                            store.createBackup(temp)
+                            fileManager.createBackup(temp)
                             context.contentResolver.openOutputStream(uri)?.use { output ->
                                 temp.inputStream().use { it.copyTo(output) }
                             } ?: error("تعذر فتح وجهة النسخ الاحتياطي")
-                            store.listAllFiles().size
+                            fileManager.listAllFiles().size
                         } finally {
                             // Always remove the temporary archive, including on export failure.
                             temp.delete()
@@ -220,14 +220,14 @@ private fun SirrApp(store: VaultStore) {
     }
     val selectedBackupSave = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if (uri != null) {
-            val chosen = store.listAllFiles().filter { it.name in selectedFiles }
+            val chosen = fileManager.listAllFiles().filter { it.name in selectedFiles }
             busy = true
             scope.launch {
                 val result = withContext(Dispatchers.IO) {
                     runCatching {
                         val temp = File(context.cacheDir, "sirr-selected-" + UUID.randomUUID().toString() + ".zip")
                         try {
-                            store.createBackup(temp, chosen)
+                            fileManager.createBackup(temp, chosen)
                             context.contentResolver.openOutputStream(uri)?.use { output ->
                                 temp.inputStream().use { input -> input.copyTo(output) }
                             } ?: error("تعذر فتح وجهة التصدير")
@@ -257,7 +257,7 @@ private fun SirrApp(store: VaultStore) {
             scope.launch {
                 val result = withContext(Dispatchers.IO) {
                     runCatching {
-                        context.contentResolver.openInputStream(uri)?.use { store.restoreBackup(it) }
+                        context.contentResolver.openInputStream(uri)?.use { fileManager.restoreBackup(it) }
                             ?: error("تعذر قراءة ملف النسخة الاحتياطية")
                     }
                 }
@@ -355,7 +355,7 @@ private fun SirrApp(store: VaultStore) {
                 } else {
                     val activeFolder = currentFolder ?: store.rootFolder()
                     val all = remember(refresh, currentFolder) { fileManager.list(folder = activeFolder).map { it.file } }
-                    val vaultAll = remember(refresh) { store.listAllFiles() }
+                    val vaultAll = remember(refresh) { fileManager.listAllFiles() }
                     val folders = remember(refresh, currentFolder) { fileManager.listFolders(activeFolder) }
                     val usedBytes = vaultAll.sumOf { it.length() }
                     Card(
@@ -512,7 +512,7 @@ private fun SirrApp(store: VaultStore) {
                                 modifier = Modifier.fillMaxWidth(),
                                 onClick = {
                                     if (selectionMode && selectedFiles.isNotEmpty()) {
-                                        val targets = store.listAllFiles().filter { it.name in selectedFiles }
+                                        val targets = fileManager.listAllFiles().filter { it.name in selectedFiles }
                                         val moved = targets.count { file ->
                                             runCatching { fileManager.moveFile(file, folder) }.isSuccess
                                         }
@@ -594,7 +594,7 @@ private fun SirrApp(store: VaultStore) {
                     val categoryCounts = CATEGORIES.map { (_, categoryExtensions) ->
                         if (categoryExtensions.isEmpty()) all.size
                         else all.count { file ->
-                            store.displayName(file).substringAfterLast('.', "").lowercase() in categoryExtensions
+                            fileManager.displayName(file).substringAfterLast('.', "").lowercase() in categoryExtensions
                         }
                     }
                     ScrollableTabRow(selectedTabIndex = tab, edgePadding = 0.dp) {
@@ -660,13 +660,13 @@ private fun SirrApp(store: VaultStore) {
                     val extensions = CATEGORIES[tab].second
                     val searchableFiles = if (query.isNotBlank() || showFavoritesOnly) vaultAll else all
                     val files = searchableFiles.filter {
-                        val n = store.displayName(it)
+                        val n = fileManager.displayName(it)
                         val favoriteMatch = !showFavoritesOnly || it.name.substringBefore("_") in favoriteIds
                         favoriteMatch && n.contains(query, true) &&
                             (extensions.isEmpty() || n.substringAfterLast('.', "").lowercase() in extensions)
                     }.let { list ->
                         when (sort) {
-                            1 -> list.sortedBy { store.displayName(it).lowercase() }
+                            1 -> list.sortedBy { fileManager.displayName(it).lowercase() }
                             2 -> list.sortedByDescending { it.length() }
                             else -> list
                         }
@@ -716,7 +716,7 @@ private fun SirrApp(store: VaultStore) {
                             items(files, key = { it.name }) { file ->
                                 VaultFileTile(
                                     file = file,
-                                    name = store.displayName(file),
+                                    name = fileManager.displayName(file),
                                     onOpen = { if (selectionMode) selectedFiles = if (file.name in selectedFiles) selectedFiles - file.name else selectedFiles + file.name else previewFile = file },
                                     selected = file.name in selectedFiles,
                                     selectionMode = selectionMode,
@@ -730,12 +730,12 @@ private fun SirrApp(store: VaultStore) {
                                     gridView = gridView,
                                     onExport = {
                                         pendingExportFile = file
-                                        singleFileExport.launch(store.displayName(file))
+                                        singleFileExport.launch(fileManager.displayName(file))
                                     },
                                     onCopy = {
                                         runCatching { fileManager.copyFile(file) }
                                             .onSuccess {
-                                                message = "تم إنشاء نسخة داخل الخزنة باسم «${store.displayName(it)}»"
+                                                message = "تم إنشاء نسخة داخل الخزنة باسم «${fileManager.displayName(it)}»"
                                                 refresh++
                                             }
                                             .onFailure { message = "تعذر نسخ الملف: ${it.message ?: "خطأ غير معروف"}" }
@@ -743,7 +743,7 @@ private fun SirrApp(store: VaultStore) {
                                     onRename = { newName ->
                                         runCatching { fileManager.renameFile(file, newName) }
                                             .onSuccess {
-                                                message = "تمت إعادة تسمية الملف إلى «${store.displayName(it)}»"
+                                                message = "تمت إعادة تسمية الملف إلى «${fileManager.displayName(it)}»"
                                                 refresh++
                                             }
                                             .onFailure { message = "تعذرت إعادة التسمية: ${it.message ?: "خطأ غير معروف"}" }
@@ -821,7 +821,7 @@ private fun SirrApp(store: VaultStore) {
                     onClick = {
                         val selectedFolder = folderToRename
                         if (selectedFolder != null) {
-                            runCatching { store.renameFolder(selectedFolder, folderRenameName) }
+                            runCatching { fileManager.renameFolder(selectedFolder, folderRenameName) }
                                 .onSuccess {
                                     folderToRename = null
                                     refresh++
@@ -857,7 +857,7 @@ private fun SirrApp(store: VaultStore) {
                 TextButton(
                     onClick = {
                         runCatching {
-                            store.createFolder(currentFolder ?: store.rootFolder(), newFolderName)
+                            fileManager.createFolder(currentFolder ?: store.rootFolder(), newFolderName)
                         }.onSuccess {
                             showCreateFolder = false
                             newFolderName = ""
@@ -884,8 +884,8 @@ private fun SirrApp(store: VaultStore) {
             confirmButton = {
                 TextButton(
                     onClick = {
-                        val targets = store.listAllFiles().filter { it.name in selectedFiles }
-                        val deleted = targets.count { store.remove(it) }
+                        val targets = fileManager.listAllFiles().filter { it.name in selectedFiles }
+                        val deleted = targets.count { fileManager.moveFileToTrash(it) }
                         selectedFiles = emptySet()
                         selectionMode = false
                         confirmSelectedDelete = false
@@ -919,7 +919,7 @@ private fun SirrApp(store: VaultStore) {
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(Modifier.weight(1f)) {
-                                    Text(store.displayName(file), maxLines = 2)
+                                    Text(fileManager.displayName(file), maxLines = 2)
                                     Text(
                                         android.text.format.Formatter.formatShortFileSize(context, file.length()),
                                         style = MaterialTheme.typography.labelSmall,
@@ -990,7 +990,7 @@ private fun SirrApp(store: VaultStore) {
                             runCatching {
                                 val displayName = document.name ?: "private_file"
                                 context.contentResolver.openInputStream(document.uri)?.use { input ->
-                                    store.importFile(displayName, input, key, currentFolder ?: store.rootFolder())
+                                    fileManager.importFile(displayName, input, key, currentFolder ?: store.rootFolder())
                                 }
                                     ?: error("تعذر قراءة الملف المحدد")
                                 displayName
@@ -1009,11 +1009,11 @@ private fun SirrApp(store: VaultStore) {
     previewFile?.let { selected ->
         FullscreenPreviewDialog(
             file = selected,
-            imageFiles = store.listAllFiles().filter { file ->
-                store.displayName(file).substringAfterLast(".", "").lowercase() in
+            imageFiles = fileManager.listAllFiles().filter { file ->
+                fileManager.displayName(file).substringAfterLast(".", "").lowercase() in
                     setOf("jpg", "jpeg", "png", "webp", "bmp", "heic")
             },
-            name = store.displayName(selected),
+            name = fileManager.displayName(selected),
             onNavigate = { previewFile = it },
             onDismiss = { previewFile = null }
         )
