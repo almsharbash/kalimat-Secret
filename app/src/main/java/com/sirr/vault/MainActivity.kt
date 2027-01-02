@@ -91,7 +91,7 @@ private fun SirrApp(store: VaultStore) {
     var tab by remember { mutableIntStateOf(0) }
     var query by remember { mutableStateOf("") }
     var sort by remember { mutableIntStateOf(0) }
-    var gridView by remember { mutableStateOf(true) }
+    var gridView by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var previewFile by remember { mutableStateOf<File?>(null) }
     val scope = rememberCoroutineScope()
