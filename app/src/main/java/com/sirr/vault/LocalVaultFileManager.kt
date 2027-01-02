@@ -49,7 +49,7 @@ class LocalVaultFileManager(
     ): List<Entry> {
         val normalizedQuery = query.trim()
         val entries = store.listFiles(folder)
-            .map(File::toEntry)
+            .map { it.toEntry() }
             .filter { normalizedQuery.isBlank() || it.displayName.contains(normalizedQuery, ignoreCase = true) }
 
         return when (sortOrder) {
