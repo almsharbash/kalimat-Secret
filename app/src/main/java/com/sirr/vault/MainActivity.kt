@@ -356,7 +356,7 @@ private fun SirrApp(store: VaultStore) {
                     val activeFolder = currentFolder ?: store.rootFolder()
                     val all = remember(refresh, currentFolder) { fileManager.list(folder = activeFolder).map { it.file } }
                     val vaultAll = remember(refresh) { store.listAllFiles() }
-                    val folders = remember(refresh, currentFolder) { store.listFolders(activeFolder) }
+                    val folders = remember(refresh, currentFolder) { fileManager.listFolders(activeFolder) }
                     val usedBytes = vaultAll.sumOf { it.length() }
                     Card(
                         modifier = Modifier.fillMaxWidth(),
@@ -514,7 +514,7 @@ private fun SirrApp(store: VaultStore) {
                                     if (selectionMode && selectedFiles.isNotEmpty()) {
                                         val targets = store.listAllFiles().filter { it.name in selectedFiles }
                                         val moved = targets.count { file ->
-                                            runCatching { store.moveStoredFile(file, folder) }.isSuccess
+                                            runCatching { fileManager.moveFile(file, folder) }.isSuccess
                                         }
                                         selectedFiles = emptySet()
                                         selectionMode = false
@@ -559,7 +559,7 @@ private fun SirrApp(store: VaultStore) {
                                                 leadingIcon = { Icon(Icons.Default.DeleteOutline, null) },
                                                 onClick = {
                                                     folderMenuExpanded = false
-                                                    if (store.removeEmptyFolder(folder)) {
+                                                    if (fileManager.deleteEmptyFolder(folder)) {
                                                         refresh++
                                                         message = "تم حذف المجلد الفارغ."
                                                     } else {
@@ -581,7 +581,7 @@ private fun SirrApp(store: VaultStore) {
                     ) {
                         Icon(Icons.Default.DeleteSweep, null)
                         Spacer(Modifier.width(7.dp))
-                        Text("سلة المحذوفات (${store.listTrashFiles().size})")
+                        Text("سلة المحذوفات (${fileManager.listTrash().size})")
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { backupSave.launch("Sirr-backup.zip") }, enabled = !busy, modifier = Modifier.weight(1f)) {
@@ -733,7 +733,7 @@ private fun SirrApp(store: VaultStore) {
                                         singleFileExport.launch(store.displayName(file))
                                     },
                                     onCopy = {
-                                        runCatching { store.copyStoredFile(file) }
+                                        runCatching { fileManager.copyFile(file) }
                                             .onSuccess {
                                                 message = "تم إنشاء نسخة داخل الخزنة باسم «${store.displayName(it)}»"
                                                 refresh++
@@ -741,7 +741,7 @@ private fun SirrApp(store: VaultStore) {
                                             .onFailure { message = "تعذر نسخ الملف: ${it.message ?: "خطأ غير معروف"}" }
                                     },
                                     onRename = { newName ->
-                                        runCatching { store.renameStoredFile(file, newName) }
+                                        runCatching { fileManager.renameFile(file, newName) }
                                             .onSuccess {
                                                 message = "تمت إعادة تسمية الملف إلى «${store.displayName(it)}»"
                                                 refresh++
@@ -749,7 +749,7 @@ private fun SirrApp(store: VaultStore) {
                                             .onFailure { message = "تعذرت إعادة التسمية: ${it.message ?: "خطأ غير معروف"}" }
                                     },
                                     onDelete = {
-                                        if (store.remove(file)) {
+                                        if (fileManager.moveFileToTrash(file)) {
                                             message = "تم حذف الملف"
                                             refresh++
                                         } else message = "تعذر حذف الملف"
@@ -901,7 +901,7 @@ private fun SirrApp(store: VaultStore) {
     }
 
     if (showTrashDialog) {
-        val trashFiles = store.listTrashFiles()
+        val trashFiles = fileManager.listTrash()
         AlertDialog(
             onDismissRequest = { showTrashDialog = false },
             title = { Text("سلة المحذوفات (${trashFiles.size})") },
@@ -928,7 +928,7 @@ private fun SirrApp(store: VaultStore) {
                                 }
                                 TextButton(
                                     onClick = {
-                                        if (store.restoreFromTrash(file)) {
+                                        if (fileManager.restoreFromTrash(file)) {
                                             message = "تمت استعادة الملف إلى مجلده الأصلي."
                                             refresh++
                                         } else {
@@ -961,7 +961,7 @@ private fun SirrApp(store: VaultStore) {
                 TextButton(
                     onClick = {
                         val selected = trashFileToDelete
-                        if (selected != null && store.deletePermanently(selected)) {
+                        if (selected != null && fileManager.deletePermanently(selected)) {
                             message = "تم حذف الملف نهائياً."
                             refresh++
                         } else {
