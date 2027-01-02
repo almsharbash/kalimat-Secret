@@ -727,6 +727,7 @@ private fun SirrApp(store: VaultStore) {
                                         guard.edit().putStringSet("favorite_file_ids", favoriteIds).apply()
                                     },
                                     onToggleSelection = { selectedFiles = if (file.name in selectedFiles) selectedFiles - file.name else selectedFiles + file.name },
+                                    gridView = gridView,
                                     onExport = {
                                         pendingExportFile = file
                                         singleFileExport.launch(store.displayName(file))
@@ -1021,7 +1022,21 @@ private fun SirrApp(store: VaultStore) {
 }
 
 @Composable
-private fun VaultFileTile(file: File, name: String, onOpen: () -> Unit, onExport: () -> Unit, onCopy: () -> Unit, onRename: (String) -> Unit, onDelete: () -> Unit, selected: Boolean = false, selectionMode: Boolean = false, isFavorite: Boolean = false, onToggleFavorite: () -> Unit = {}, onToggleSelection: () -> Unit = {}) {
+private fun VaultFileTile(
+    file: File,
+    name: String,
+    onOpen: () -> Unit,
+    onExport: () -> Unit,
+    onCopy: () -> Unit,
+    onRename: (String) -> Unit,
+    onDelete: () -> Unit,
+    selected: Boolean = false,
+    selectionMode: Boolean = false,
+    isFavorite: Boolean = false,
+    onToggleFavorite: () -> Unit = {},
+    onToggleSelection: () -> Unit = {},
+    gridView: Boolean = true
+) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var showDetails by remember(file.absolutePath) { mutableStateOf(false) }
     var showRename by remember(file.absolutePath) { mutableStateOf(false) }
@@ -1029,8 +1044,6 @@ private fun VaultFileTile(file: File, name: String, onOpen: () -> Unit, onExport
     val extension = name.substringAfterLast('.', "").lowercase()
     val isImage = extension in setOf("jpg", "jpeg", "png", "gif", "webp", "heic")
     val isVideo = extension in setOf("mp4", "mkv", "mov", "3gp", "webm")
-    // Decode thumbnails off the main thread. Image decoding uses the same bounded
-    // sampler as the fullscreen preview so very large originals cannot exhaust UI memory.
     val bitmap by produceState<android.graphics.Bitmap?>(
         initialValue = null,
         key1 = file.absolutePath,
@@ -1055,77 +1068,152 @@ private fun VaultFileTile(file: File, name: String, onOpen: () -> Unit, onExport
         "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv" -> Icons.Default.Description
         else -> Icons.Default.InsertDriveFile
     }
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         onClick = onOpen,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
     ) {
-        Box(
-            modifier = Modifier.fillMaxWidth().height(190.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            bitmap?.let { thumbnail ->
-                Image(
-                    bitmap = thumbnail.asImageBitmap(),
-                    contentDescription = name,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop
-                )
-            } ?: run {
-                Icon(icon, contentDescription = null, modifier = Modifier.size(58.dp),
-                    tint = MaterialTheme.colorScheme.primary)
-            }
-            if (selectionMode) {
-                Checkbox(checked = selected, onCheckedChange = { onToggleSelection() }, modifier = Modifier.align(Alignment.TopEnd))
-            } else {
-                IconButton(onClick = onDelete, modifier = Modifier.align(Alignment.TopEnd)) {
-                    Icon(Icons.Default.Delete, contentDescription = "حذف", tint = MaterialTheme.colorScheme.error)
-                }
-            }
-        }
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
-        ) {
-            Text(name, maxLines = 2, style = MaterialTheme.typography.bodyMedium)
-            Text(
-                "${extension.ifBlank { "ملف" }.uppercase()} • ${android.text.format.Formatter.formatShortFileSize(context, file.length())}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+        if (gridView) {
+            Box(
+                modifier = Modifier.fillMaxWidth().height(154.dp),
+                contentAlignment = Alignment.Center
             ) {
-                TextButton(
-                    onClick = onExport,
-                    enabled = true,
-                    contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp)
-                ) {
-                    Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(17.dp))
-                    Spacer(Modifier.width(5.dp))
-                    Text("تصدير")
+                bitmap?.let { thumbnail ->
+                    Image(
+                        bitmap = thumbnail.asImageBitmap(),
+                        contentDescription = name,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop
+                    )
+                } ?: Icon(
+                    icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(54.dp),
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                if (selectionMode) {
+                    Checkbox(
+                        checked = selected,
+                        onCheckedChange = { onToggleSelection() },
+                        modifier = Modifier.align(Alignment.TopEnd)
+                    )
+                } else {
+                    IconButton(onClick = onDelete, modifier = Modifier.align(Alignment.TopEnd)) {
+                        Icon(Icons.Default.Delete, contentDescription = "نقل إلى سلة المحذوفات",
+                            tint = MaterialTheme.colorScheme.error)
+                    }
                 }
-                IconButton(onClick = onCopy) {
-                    Icon(Icons.Default.ContentCopy, contentDescription = "نسخ داخل الخزنة")
-                }
-                IconButton(onClick = onToggleFavorite) {
+                if (isFavorite) {
                     Icon(
-                        if (isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
-                        contentDescription = if (isFavorite) "إزالة من المفضلة" else "إضافة إلى المفضلة",
-                        tint = if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        Icons.Default.Star,
+                        contentDescription = "في المفضلة",
+                        tint = androidx.compose.ui.graphics.Color(0xFFFFC247),
+                        modifier = Modifier.align(Alignment.TopStart).padding(9.dp)
                     )
                 }
-                IconButton(onClick = { editedName = name; showRename = true }) {
-                    Icon(Icons.Default.Edit, contentDescription = "إعادة تسمية")
+            }
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(name, maxLines = 2, style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    "${extension.ifBlank { "ملف" }.uppercase()} • ${android.text.format.Formatter.formatShortFileSize(context, file.length())}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    TextButton(onClick = onExport, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp)) {
+                        Icon(Icons.Default.FileDownload, null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("تصدير")
+                    }
+                    IconButton(onClick = onCopy) {
+                        Icon(Icons.Default.ContentCopy, "نسخ داخل الخزنة")
+                    }
+                    IconButton(onClick = onToggleFavorite) {
+                        Icon(if (isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
+                            if (isFavorite) "إزالة من المفضلة" else "إضافة إلى المفضلة",
+                            tint = if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    IconButton(onClick = { editedName = name; showRename = true }) {
+                        Icon(Icons.Default.Edit, "إعادة تسمية")
+                    }
+                    IconButton(onClick = { showDetails = true }) {
+                        Icon(Icons.Default.Info, "تفاصيل الملف")
+                    }
                 }
-                IconButton(onClick = { showDetails = true }) {
-                    Icon(Icons.Default.Info, contentDescription = "تفاصيل الملف")
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(modifier = Modifier.size(78.dp), contentAlignment = Alignment.Center) {
+                    bitmap?.let { thumbnail ->
+                        Image(
+                            bitmap = thumbnail.asImageBitmap(),
+                            contentDescription = name,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop
+                        )
+                    } ?: Icon(icon, null, modifier = Modifier.size(38.dp),
+                        tint = MaterialTheme.colorScheme.primary)
+                    if (selectionMode) {
+                        Checkbox(checked = selected, onCheckedChange = { onToggleSelection() })
+                    } else {
+                        IconButton(onClick = onDelete, modifier = Modifier.align(Alignment.TopEnd).size(30.dp)) {
+                            Icon(Icons.Default.Delete, "نقل إلى سلة المحذوفات",
+                                tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(17.dp))
+                        }
+                    }
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(name, modifier = Modifier.weight(1f), maxLines = 2,
+                            style = MaterialTheme.typography.bodyMedium)
+                        if (isFavorite) Icon(Icons.Default.Star, "في المفضلة",
+                            tint = androidx.compose.ui.graphics.Color(0xFFFFC247), modifier = Modifier.size(17.dp))
+                    }
+                    Text(
+                        "${extension.ifBlank { "ملف" }.uppercase()} • ${android.text.format.Formatter.formatShortFileSize(context, file.length())}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        IconButton(onClick = onExport) {
+                            Icon(Icons.Default.FileDownload, "تصدير")
+                        }
+                        IconButton(onClick = onCopy) {
+                            Icon(Icons.Default.ContentCopy, "نسخ داخل الخزنة")
+                        }
+                        IconButton(onClick = onToggleFavorite) {
+                            Icon(if (isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
+                                if (isFavorite) "إزالة من المفضلة" else "إضافة إلى المفضلة",
+                                tint = if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        IconButton(onClick = { editedName = name; showRename = true }) {
+                            Icon(Icons.Default.Edit, "إعادة تسمية")
+                        }
+                        IconButton(onClick = { showDetails = true }) {
+                            Icon(Icons.Default.Info, "تفاصيل الملف")
+                        }
+                    }
                 }
             }
         }
     }
+
     if (showRename) {
         AlertDialog(
             onDismissRequest = { showRename = false },
@@ -1150,9 +1238,7 @@ private fun VaultFileTile(file: File, name: String, onOpen: () -> Unit, onExport
                     enabled = editedName.isNotBlank() && editedName.trim() != name
                 ) { Text("حفظ") }
             },
-            dismissButton = {
-                TextButton(onClick = { showRename = false }) { Text("إلغاء") }
-            }
+            dismissButton = { TextButton(onClick = { showRename = false }) { Text("إلغاء") } }
         )
     }
     if (showDetails) {
@@ -1168,13 +1254,10 @@ private fun VaultFileTile(file: File, name: String, onOpen: () -> Unit, onExport
                     Text("الموقع: داخل خزنة Sirr المحلية")
                 }
             },
-            confirmButton = {
-                TextButton(onClick = { showDetails = false }) { Text("إغلاق") }
-            }
+            confirmButton = { TextButton(onClick = { showDetails = false }) { Text("إغلاق") } }
         )
     }
 }
-
 
 @Composable
 private fun FullscreenPreviewDialog(
