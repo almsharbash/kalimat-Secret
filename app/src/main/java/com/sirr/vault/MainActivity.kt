@@ -84,7 +84,7 @@ private fun SirrApp(store: VaultStore) {
     var message by remember { mutableStateOf("") }
     var refresh by remember { mutableIntStateOf(0) }
     val context = androidx.compose.ui.platform.LocalContext.current
-    val fileManager = remember(store) { LocalVaultFileManager(store) }
+    val fileManager: VaultFileRepository = remember(store) { LocalVaultFileManager(store) }
     val launcherComponent = remember(context) {
         ComponentName(context.packageName, "com.sirr.vault.LauncherAlias")
     }
