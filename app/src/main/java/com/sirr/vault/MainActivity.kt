@@ -23,6 +23,7 @@ import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
@@ -83,22 +84,36 @@ private fun SirrApp(store: VaultStore) {
     var message by remember { mutableStateOf("") }
     var refresh by remember { mutableIntStateOf(0) }
     val context = androidx.compose.ui.platform.LocalContext.current
+    val fileManager: VaultFileRepository = remember(store) { LocalVaultFileManager(store) }
     val launcherComponent = remember(context) {
         ComponentName(context.packageName, "com.sirr.vault.LauncherAlias")
     }
     var tab by remember { mutableIntStateOf(0) }
     var query by remember { mutableStateOf("") }
     var sort by remember { mutableIntStateOf(0) }
+    var gridView by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var previewFile by remember { mutableStateOf<File?>(null) }
     val scope = rememberCoroutineScope()
     val guard = remember { context.getSharedPreferences("guard", Context.MODE_PRIVATE) }
+    var favoriteIds by remember {
+        mutableStateOf(guard.getStringSet("favorite_file_ids", emptySet())?.toSet() ?: emptySet())
+    }
+    var showFavoritesOnly by remember { mutableStateOf(false) }
     var pickerOpen by remember { mutableStateOf(false) }
     var externalRootUri by remember { mutableStateOf<Uri?>(null) }
     var externalBrowserOpen by remember { mutableStateOf(false) }
     var pendingExportFile by remember { mutableStateOf<File?>(null) }
     var selectionMode by remember { mutableStateOf(false) }
     var selectedFiles by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var confirmSelectedDelete by remember { mutableStateOf(false) }
+    var currentFolder by remember { mutableStateOf<File?>(null) }
+    var showCreateFolder by remember { mutableStateOf(false) }
+    var newFolderName by remember { mutableStateOf("") }
+    var folderToRename by remember { mutableStateOf<File?>(null) }
+    var folderRenameName by remember { mutableStateOf("") }
+    var showTrashDialog by remember { mutableStateOf(false) }
+    var trashFileToDelete by remember { mutableStateOf<File?>(null) }
 
     fun lock() {
         sessionPassword?.fill('\u0000')
@@ -139,7 +154,7 @@ private fun SirrApp(store: VaultStore) {
                                 if (i >= 0 && c.moveToFirst()) c.getString(i) else null
                             } ?: "private_file"
                             context.contentResolver.openInputStream(uri)!!.use {
-                                store.importFile(name, it, key.copyOf())
+                                fileManager.importFile(name, it, key.copyOf(), currentFolder ?: store.rootFolder())
                             }
                         }.isSuccess
                     }
@@ -169,7 +184,7 @@ private fun SirrApp(store: VaultStore) {
                     }
                 }
                 message = result.fold(
-                    { "تم نسخ «${store.displayName(source)}» إلى المكان الذي اخترته. بقي الأصل داخل الخزنة." },
+                    { "تم نسخ «${fileManager.displayName(source)}» إلى المكان الذي اخترته. بقي الأصل داخل الخزنة." },
                     { "تعذر نسخ الملف: ${it.message ?: "خطأ غير معروف"}" }
                 )
                 busy = false
@@ -187,11 +202,11 @@ private fun SirrApp(store: VaultStore) {
                     runCatching {
                         val temp = File(context.cacheDir, "sirr-backup-" + UUID.randomUUID().toString() + ".zip")
                         try {
-                            store.createBackup(temp)
+                            fileManager.createBackup(temp)
                             context.contentResolver.openOutputStream(uri)?.use { output ->
                                 temp.inputStream().use { it.copyTo(output) }
                             } ?: error("تعذر فتح وجهة النسخ الاحتياطي")
-                            store.listFiles().size
+                            fileManager.listAllFiles().size
                         } finally {
                             // Always remove the temporary archive, including on export failure.
                             temp.delete()
@@ -205,14 +220,14 @@ private fun SirrApp(store: VaultStore) {
     }
     val selectedBackupSave = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if (uri != null) {
-            val chosen = store.listFiles().filter { it.name in selectedFiles }
+            val chosen = fileManager.listAllFiles().filter { it.name in selectedFiles }
             busy = true
             scope.launch {
                 val result = withContext(Dispatchers.IO) {
                     runCatching {
                         val temp = File(context.cacheDir, "sirr-selected-" + UUID.randomUUID().toString() + ".zip")
                         try {
-                            store.createBackup(temp, chosen)
+                            fileManager.createBackup(temp, chosen)
                             context.contentResolver.openOutputStream(uri)?.use { output ->
                                 temp.inputStream().use { input -> input.copyTo(output) }
                             } ?: error("تعذر فتح وجهة التصدير")
@@ -223,10 +238,15 @@ private fun SirrApp(store: VaultStore) {
                         }
                     }
                 }
-                message = result.fold({ "تم تصدير $it ملفاً إلى ملف ZIP الذي اخترته؛ بقيت الملفات الأصلية داخل الخزنة." }, { "تعذر التصدير: ${it.message ?: "خطأ غير معروف"}" })
+                message = result.fold(
+                    { count ->
+                        selectedFiles = emptySet()
+                        selectionMode = false
+                        "تم تصدير $count ملفاً إلى ملف ZIP الذي اخترته؛ بقيت الملفات الأصلية داخل الخزنة."
+                    },
+                    { "تعذر التصدير: ${it.message ?: "خطأ غير معروف"}" }
+                )
                 busy = false
-                selectedFiles = emptySet()
-                selectionMode = false
             }
         }
     }
@@ -237,7 +257,7 @@ private fun SirrApp(store: VaultStore) {
             scope.launch {
                 val result = withContext(Dispatchers.IO) {
                     runCatching {
-                        context.contentResolver.openInputStream(uri)?.use { store.restoreBackup(it) }
+                        context.contentResolver.openInputStream(uri)?.use { fileManager.restoreBackup(it) }
                             ?: error("تعذر قراءة ملف النسخة الاحتياطية")
                     }
                 }
@@ -333,8 +353,11 @@ private fun SirrApp(store: VaultStore) {
                     ) { Text(if (store.hasPassword()) "فتح الخزنة" else "إنشاء الخزنة") }
                     Text("حفظ محلي دون تشفير • كلمة المرور لقفل الدخول فقط", style = MaterialTheme.typography.bodySmall)
                 } else {
-                    val all = remember(refresh) { store.listFiles() }
-                    val usedBytes = all.sumOf { it.length() }
+                    val activeFolder = currentFolder ?: store.rootFolder()
+                    val all = remember(refresh, currentFolder) { fileManager.list(folder = activeFolder).map { it.file } }
+                    val vaultAll = remember(refresh) { fileManager.listAllFiles() }
+                    val folders = remember(refresh, currentFolder) { fileManager.listFolders(activeFolder) }
+                    val usedBytes = vaultAll.sumOf { it.length() }
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(
@@ -358,12 +381,11 @@ private fun SirrApp(store: VaultStore) {
                                     style = MaterialTheme.typography.headlineSmall,
                                     color = androidx.compose.ui.graphics.Color.White
                                 )
-                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text("Yasser-ALhussen", style = MaterialTheme.typography.titleMedium, color = androidx.compose.ui.graphics.Color(0xFF65CFFF))
-                                    Text("Daraa.sh.s", style = MaterialTheme.typography.bodySmall, color = androidx.compose.ui.graphics.Color.White)
-                                    Text("kalimat2026go@gmail.com", style = MaterialTheme.typography.bodySmall, color = androidx.compose.ui.graphics.Color.White)
-                                    Text("@2027", style = MaterialTheme.typography.bodySmall, color = androidx.compose.ui.graphics.Color.White)
-                                }
+                                Text(
+                                    "ملفاتك ومجلداتك في مساحة محلية خاصة",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = androidx.compose.ui.graphics.Color.White
+                                )
                                 Text(
                                     "Sirr  •  مساحة خاصة على جهازك",
                                     style = MaterialTheme.typography.labelSmall,
@@ -386,7 +408,7 @@ private fun SirrApp(store: VaultStore) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Icon(Icons.Default.Folder, null, tint = androidx.compose.ui.graphics.Color(0xFFFFC247))
                                 Text("العناصر المحفوظة", style = MaterialTheme.typography.labelMedium)
-                                Text("${all.size} ملف", style = MaterialTheme.typography.titleLarge)
+                                Text("${vaultAll.size} ملف", style = MaterialTheme.typography.titleLarge)
                             }
                             Box(
                                 Modifier.width(1.dp).height(48.dp).background(
@@ -420,6 +442,147 @@ private fun SirrApp(store: VaultStore) {
                         Spacer(Modifier.width(8.dp))
                         Text("تصفح ملفات الهاتف وبطاقة الذاكرة")
                     }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("المجلد الحالي", style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(currentFolder?.name ?: "الرئيسية", style = MaterialTheme.typography.titleMedium)
+                        }
+                        if (currentFolder != null) {
+                            TextButton(onClick = {
+                                val parent = currentFolder?.parentFile
+                                currentFolder = if (parent == store.rootFolder()) null else parent
+                                selectedFiles = emptySet()
+                                selectionMode = false
+                            }) {
+                                Icon(Icons.Default.ArrowUpward, null)
+                                Spacer(Modifier.width(4.dp))
+                                Text("للأعلى")
+                            }
+                        }
+                        TextButton(onClick = { newFolderName = ""; showCreateFolder = true }, enabled = !busy) {
+                            Icon(Icons.Default.CreateNewFolder, null)
+                            Spacer(Modifier.width(4.dp))
+                            Text("مجلد")
+                        }
+                    }
+                    val folderPath = generateSequence(activeFolder) { it.parentFile }
+                        .takeWhile { it.canonicalFile != store.rootFolder().canonicalFile }
+                        .toList()
+                        .asReversed()
+                    if (folderPath.isNotEmpty()) {
+                        Row(
+                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TextButton(onClick = {
+                                currentFolder = null
+                                selectedFiles = emptySet()
+                                selectionMode = false
+                            }) { Text("الرئيسية") }
+                            folderPath.forEach { folder ->
+                                Icon(
+                                    Icons.Default.ChevronLeft,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                TextButton(onClick = {
+                                    currentFolder = folder
+                                    selectedFiles = emptySet()
+                                    selectionMode = false
+                                }) { Text(folder.name, maxLines = 1) }
+                            }
+                        }
+                    }
+                    if (folders.isNotEmpty()) {
+                        Text(
+                            if (selectionMode && selectedFiles.isNotEmpty())
+                                "اختر مجلداً لنقل الملفات المحددة إليه"
+                            else "المجلدات",
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        folders.forEach { folder ->
+                            var folderMenuExpanded by remember(folder) { mutableStateOf(false) }
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    if (selectionMode && selectedFiles.isNotEmpty()) {
+                                        val targets = fileManager.listAllFiles().filter { it.name in selectedFiles }
+                                        val moved = targets.count { file ->
+                                            runCatching { fileManager.moveFile(file, folder) }.isSuccess
+                                        }
+                                        selectedFiles = emptySet()
+                                        selectionMode = false
+                                        refresh++
+                                        message = "تم نقل $moved من ${targets.size} ملفاً إلى «${folder.name}»."
+                                    } else {
+                                        currentFolder = folder
+                                        query = ""
+                                        tab = 0
+                                        selectedFiles = emptySet()
+                                        selectionMode = false
+                                    }
+                                },
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                            ) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Default.Folder, null, tint = androidx.compose.ui.graphics.Color(0xFFFFC247))
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(folder.name, modifier = Modifier.weight(1f), maxLines = 1)
+                                    Box {
+                                        IconButton(onClick = { folderMenuExpanded = true }, enabled = !busy) {
+                                            Icon(Icons.Default.MoreVert, "خيارات المجلد")
+                                        }
+                                        DropdownMenu(
+                                            expanded = folderMenuExpanded,
+                                            onDismissRequest = { folderMenuExpanded = false }
+                                        ) {
+                                            DropdownMenuItem(
+                                                text = { Text("إعادة تسمية") },
+                                                leadingIcon = { Icon(Icons.Default.Edit, null) },
+                                                onClick = {
+                                                    folderMenuExpanded = false
+                                                    folderToRename = folder
+                                                    folderRenameName = folder.name
+                                                }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("حذف المجلد الفارغ") },
+                                                leadingIcon = { Icon(Icons.Default.DeleteOutline, null) },
+                                                onClick = {
+                                                    folderMenuExpanded = false
+                                                    if (fileManager.deleteEmptyFolder(folder)) {
+                                                        refresh++
+                                                        message = "تم حذف المجلد الفارغ."
+                                                    } else {
+                                                        message = "لم يُحذف المجلد: يجب أن يكون فارغاً. لم تُحذف أي ملفات."
+                                                    }
+                                                }
+                                            )
+                                        }
+                                    }
+                                    Icon(Icons.Default.ChevronLeft, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = { showTrashDialog = true },
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.DeleteSweep, null)
+                        Spacer(Modifier.width(7.dp))
+                        Text("سلة المحذوفات (${fileManager.listTrash().size})")
+                    }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { backupSave.launch("Sirr-backup.zip") }, enabled = !busy, modifier = Modifier.weight(1f)) {
                             Icon(Icons.Default.Backup, null); Spacer(Modifier.width(5.dp)); Text("نسخ احتياطي")
@@ -431,7 +594,7 @@ private fun SirrApp(store: VaultStore) {
                     val categoryCounts = CATEGORIES.map { (_, categoryExtensions) ->
                         if (categoryExtensions.isEmpty()) all.size
                         else all.count { file ->
-                            store.displayName(file).substringAfterLast('.', "").lowercase() in categoryExtensions
+                            fileManager.displayName(file).substringAfterLast('.', "").lowercase() in categoryExtensions
                         }
                     }
                     ScrollableTabRow(selectedTabIndex = tab, edgePadding = 0.dp) {
@@ -456,18 +619,54 @@ private fun SirrApp(store: VaultStore) {
                             Icon(Icons.Default.Archive, null); Spacer(Modifier.width(6.dp)); Text("تصدير ${selectedFiles.size} ملفات إلى ZIP")
                         }
                     }
+                    if (selectionMode && selectedFiles.isNotEmpty()) {
+                        OutlinedButton(
+                            onClick = { confirmSelectedDelete = true },
+                            enabled = !busy,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.Delete, null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("حذف ${selectedFiles.size} ملفات محددة")
+                        }
+                    }
                     OutlinedTextField(query, { query = it }, label = { Text("بحث") },                        singleLine = true, modifier = Modifier.fillMaxWidth())
-                    TextButton(onClick = { sort = (sort + 1) % 3 }) {
-                        Text("الفرز: " + listOf("الأحدث", "الاسم", "الحجم")[sort])
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(onClick = { sort = (sort + 1) % 3 }) {
+                            Icon(Icons.Default.Sort, null)
+                            Spacer(Modifier.width(5.dp))
+                            Text("الفرز: " + listOf("الأحدث", "الاسم", "الحجم")[sort])
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { showFavoritesOnly = !showFavoritesOnly }) {
+                                Icon(
+                                    if (showFavoritesOnly) Icons.Default.Star else Icons.Default.StarBorder,
+                                    contentDescription = if (showFavoritesOnly) "عرض كل الملفات" else "عرض المفضلة",
+                                    tint = if (showFavoritesOnly) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            IconButton(onClick = { gridView = true }, enabled = !gridView) {
+                                Icon(Icons.Default.GridView, "عرض شبكي")
+                            }
+                            IconButton(onClick = { gridView = false }, enabled = gridView) {
+                                Icon(Icons.Default.ViewList, "عرض قائمة")
+                            }
+                        }
                     }
                     val extensions = CATEGORIES[tab].second
-                    val files = all.filter {
-                        val n = store.displayName(it)
-                        n.contains(query, true) &&
+                    val searchableFiles = if (query.isNotBlank() || showFavoritesOnly) vaultAll else all
+                    val files = searchableFiles.filter {
+                        val n = fileManager.displayName(it)
+                        val favoriteMatch = !showFavoritesOnly || it.name.substringBefore("_") in favoriteIds
+                        favoriteMatch && n.contains(query, true) &&
                             (extensions.isEmpty() || n.substringAfterLast('.', "").lowercase() in extensions)
                     }.let { list ->
                         when (sort) {
-                            1 -> list.sortedBy { store.displayName(it).lowercase() }
+                            1 -> list.sortedBy { fileManager.displayName(it).lowercase() }
                             2 -> list.sortedByDescending { it.length() }
                             else -> list
                         }
@@ -487,6 +686,7 @@ private fun SirrApp(store: VaultStore) {
                                 Text(
                                     when {
                                         query.isNotBlank() -> "لا توجد نتائج تطابق «" + query + "»"
+                                        showFavoritesOnly -> "لم تضف ملفات إلى المفضلة بعد"
                                         tab != 0 -> "لا توجد ملفات في قسم " + CATEGORIES[tab].first
                                         else -> "الخزنة فارغة"
                                     },
@@ -507,7 +707,7 @@ private fun SirrApp(store: VaultStore) {
                         }
                     } else {
                         LazyVerticalGrid(
-                            columns = GridCells.Fixed(2),
+                            columns = GridCells.Fixed(if (gridView) 2 else 1),
                             modifier = Modifier.fillMaxWidth().heightIn(min = 220.dp, max = 360.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -516,17 +716,40 @@ private fun SirrApp(store: VaultStore) {
                             items(files, key = { it.name }) { file ->
                                 VaultFileTile(
                                     file = file,
-                                    name = store.displayName(file),
+                                    name = fileManager.displayName(file),
                                     onOpen = { if (selectionMode) selectedFiles = if (file.name in selectedFiles) selectedFiles - file.name else selectedFiles + file.name else previewFile = file },
                                     selected = file.name in selectedFiles,
                                     selectionMode = selectionMode,
+                                    isFavorite = file.name.substringBefore("_") in favoriteIds,
+                                    onToggleFavorite = {
+                                        val id = file.name.substringBefore("_")
+                                        favoriteIds = if (id in favoriteIds) favoriteIds - id else favoriteIds + id
+                                        guard.edit().putStringSet("favorite_file_ids", favoriteIds).apply()
+                                    },
                                     onToggleSelection = { selectedFiles = if (file.name in selectedFiles) selectedFiles - file.name else selectedFiles + file.name },
+                                    gridView = gridView,
                                     onExport = {
                                         pendingExportFile = file
-                                        singleFileExport.launch(store.displayName(file))
+                                        singleFileExport.launch(fileManager.displayName(file))
+                                    },
+                                    onCopy = {
+                                        runCatching { fileManager.copyFile(file) }
+                                            .onSuccess {
+                                                message = "تم إنشاء نسخة داخل الخزنة باسم «${fileManager.displayName(it)}»"
+                                                refresh++
+                                            }
+                                            .onFailure { message = "تعذر نسخ الملف: ${it.message ?: "خطأ غير معروف"}" }
+                                    },
+                                    onRename = { newName ->
+                                        runCatching { fileManager.renameFile(file, newName) }
+                                            .onSuccess {
+                                                message = "تمت إعادة تسمية الملف إلى «${fileManager.displayName(it)}»"
+                                                refresh++
+                                            }
+                                            .onFailure { message = "تعذرت إعادة التسمية: ${it.message ?: "خطأ غير معروف"}" }
                                     },
                                     onDelete = {
-                                        if (store.remove(file)) {
+                                        if (fileManager.moveFileToTrash(file)) {
                                             message = "تم حذف الملف"
                                             refresh++
                                         } else message = "تعذر حذف الملف"
@@ -581,6 +804,179 @@ private fun SirrApp(store: VaultStore) {
             }
         }
     }
+    if (folderToRename != null) {
+        AlertDialog(
+            onDismissRequest = { folderToRename = null },
+            title = { Text("إعادة تسمية المجلد") },
+            text = {
+                OutlinedTextField(
+                    value = folderRenameName,
+                    onValueChange = { folderRenameName = it },
+                    label = { Text("الاسم الجديد") },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val selectedFolder = folderToRename
+                        if (selectedFolder != null) {
+                            runCatching { fileManager.renameFolder(selectedFolder, folderRenameName) }
+                                .onSuccess {
+                                    folderToRename = null
+                                    refresh++
+                                    message = "تمت إعادة تسمية المجلد."
+                                }
+                                .onFailure {
+                                    message = "تعذرت إعادة تسمية المجلد: ${it.message ?: "خطأ غير معروف"}"
+                                }
+                        }
+                    },
+                    enabled = folderRenameName.isNotBlank()
+                ) { Text("حفظ") }
+            },
+            dismissButton = {
+                TextButton(onClick = { folderToRename = null }) { Text("إلغاء") }
+            }
+        )
+    }
+
+    if (showCreateFolder) {
+        AlertDialog(
+            onDismissRequest = { showCreateFolder = false },
+            title = { Text("إنشاء مجلد جديد") },
+            text = {
+                OutlinedTextField(
+                    value = newFolderName,
+                    onValueChange = { newFolderName = it },
+                    label = { Text("اسم المجلد") },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        runCatching {
+                            fileManager.createFolder(currentFolder ?: store.rootFolder(), newFolderName)
+                        }.onSuccess {
+                            showCreateFolder = false
+                            newFolderName = ""
+                            refresh++
+                            message = "تم إنشاء المجلد."
+                        }.onFailure {
+                            message = "تعذر إنشاء المجلد: ${it.message ?: "خطأ غير معروف"}"
+                        }
+                    },
+                    enabled = newFolderName.isNotBlank()
+                ) { Text("إنشاء") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCreateFolder = false }) { Text("إلغاء") }
+            }
+        )
+    }
+
+    if (confirmSelectedDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmSelectedDelete = false },
+            title = { Text("تأكيد حذف الملفات") },
+            text = { Text("سيتم نقل ${selectedFiles.size} ملفاً إلى سلة المحذوفات. يمكنك استعادتها أو حذفها نهائياً لاحقاً.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val targets = fileManager.listAllFiles().filter { it.name in selectedFiles }
+                        val deleted = targets.count { fileManager.moveFileToTrash(it) }
+                        selectedFiles = emptySet()
+                        selectionMode = false
+                        confirmSelectedDelete = false
+                        refresh++
+                        message = "تم حذف $deleted من ${targets.size} ملفاً محدداً."
+                    }
+                ) { Text("نقل إلى السلة") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmSelectedDelete = false }) { Text("إلغاء") }
+            }
+        )
+    }
+
+    if (showTrashDialog) {
+        val trashFiles = fileManager.listTrash()
+        AlertDialog(
+            onDismissRequest = { showTrashDialog = false },
+            title = { Text("سلة المحذوفات (${trashFiles.size})") },
+            text = {
+                if (trashFiles.isEmpty()) {
+                    Text("سلة المحذوفات فارغة.")
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.heightIn(max = 420.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(trashFiles, key = { it.name }) { file ->
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(fileManager.displayName(file), maxLines = 2)
+                                    Text(
+                                        android.text.format.Formatter.formatShortFileSize(context, file.length()),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                TextButton(
+                                    onClick = {
+                                        if (fileManager.restoreFromTrash(file)) {
+                                            message = "تمت استعادة الملف إلى مجلده الأصلي."
+                                            refresh++
+                                        } else {
+                                            message = "تعذرت الاستعادة؛ تحقق من المسار أو وجود ملف بالاسم نفسه."
+                                        }
+                                    }
+                                ) { Text("استعادة") }
+                                IconButton(onClick = { trashFileToDelete = file }) {
+                                    Icon(Icons.Default.DeleteForever, "حذف نهائي")
+                                }
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showTrashDialog = false }) { Text("إغلاق") }
+            }
+        )
+    }
+
+    if (trashFileToDelete != null) {
+        val file = trashFileToDelete
+        AlertDialog(
+            onDismissRequest = { trashFileToDelete = null },
+            title = { Text("حذف نهائي") },
+            text = { Text("سيُحذف الملف «${file?.let(store::displayName).orEmpty()}» نهائياً ولا يمكن استعادته. هل تريد المتابعة؟") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val selected = trashFileToDelete
+                        if (selected != null && fileManager.deletePermanently(selected)) {
+                            message = "تم حذف الملف نهائياً."
+                            refresh++
+                        } else {
+                            message = "تعذر حذف الملف نهائياً."
+                        }
+                        trashFileToDelete = null
+                    }
+                ) { Text("حذف نهائي") }
+            },
+            dismissButton = {
+                TextButton(onClick = { trashFileToDelete = null }) { Text("إلغاء") }
+            }
+        )
+    }
+
     if (externalBrowserOpen && externalRootUri != null && sessionPassword != null) {
         ExternalFileBrowserDialog(
             rootUri = externalRootUri!!,
@@ -593,7 +989,9 @@ private fun SirrApp(store: VaultStore) {
                         val result = withContext(Dispatchers.IO) {
                             runCatching {
                                 val displayName = document.name ?: "private_file"
-                                context.contentResolver.openInputStream(document.uri)?.use { input -> store.importFile(displayName, input, key) }
+                                context.contentResolver.openInputStream(document.uri)?.use { input ->
+                                    fileManager.importFile(displayName, input, key, currentFolder ?: store.rootFolder())
+                                }
                                     ?: error("تعذر قراءة الملف المحدد")
                                 displayName
                             }
@@ -611,11 +1009,11 @@ private fun SirrApp(store: VaultStore) {
     previewFile?.let { selected ->
         FullscreenPreviewDialog(
             file = selected,
-            imageFiles = store.listFiles().filter { file ->
-                store.displayName(file).substringAfterLast(".", "").lowercase() in
+            imageFiles = fileManager.listAllFiles().filter { file ->
+                fileManager.displayName(file).substringAfterLast(".", "").lowercase() in
                     setOf("jpg", "jpeg", "png", "webp", "bmp", "heic")
             },
-            name = store.displayName(selected),
+            name = fileManager.displayName(selected),
             onNavigate = { previewFile = it },
             onDismiss = { previewFile = null }
         )
@@ -624,22 +1022,41 @@ private fun SirrApp(store: VaultStore) {
 }
 
 @Composable
-private fun VaultFileTile(file: File, name: String, onOpen: () -> Unit, onExport: () -> Unit, onDelete: () -> Unit, selected: Boolean = false, selectionMode: Boolean = false, onToggleSelection: () -> Unit = {}) {
+private fun VaultFileTile(
+    file: File,
+    name: String,
+    onOpen: () -> Unit,
+    onExport: () -> Unit,
+    onCopy: () -> Unit,
+    onRename: (String) -> Unit,
+    onDelete: () -> Unit,
+    selected: Boolean = false,
+    selectionMode: Boolean = false,
+    isFavorite: Boolean = false,
+    onToggleFavorite: () -> Unit = {},
+    onToggleSelection: () -> Unit = {},
+    gridView: Boolean = true
+) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var showDetails by remember(file.absolutePath) { mutableStateOf(false) }
+    var showRename by remember(file.absolutePath) { mutableStateOf(false) }
+    var editedName by remember(file.absolutePath, name) { mutableStateOf(name) }
     val extension = name.substringAfterLast('.', "").lowercase()
     val isImage = extension in setOf("jpg", "jpeg", "png", "gif", "webp", "heic")
     val isVideo = extension in setOf("mp4", "mkv", "mov", "3gp", "webm")
-    val bitmap = remember(file.absolutePath, file.lastModified()) {
-        when {
-            isImage -> runCatching {
-                val options = BitmapFactory.Options().apply { inSampleSize = 4 }
-                BitmapFactory.decodeFile(file.absolutePath, options)
-            }.getOrNull()
-            isVideo -> runCatching {
-                ThumbnailUtils.createVideoThumbnail(file.absolutePath, MediaStore.Images.Thumbnails.MINI_KIND)
-            }.getOrNull()
-            else -> null
+    val bitmap by produceState<android.graphics.Bitmap?>(
+        initialValue = null,
+        key1 = file.absolutePath,
+        key2 = file.lastModified()
+    ) {
+        value = withContext(Dispatchers.IO) {
+            when {
+                isImage -> runCatching { decodePreviewBitmap(file) }.getOrNull()
+                isVideo -> runCatching {
+                    ThumbnailUtils.createVideoThumbnail(file.absolutePath, MediaStore.Images.Thumbnails.MINI_KIND)
+                }.getOrNull()
+                else -> null
+            }
         }
     }
     val icon = when (extension) {
@@ -651,63 +1068,178 @@ private fun VaultFileTile(file: File, name: String, onOpen: () -> Unit, onExport
         "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv" -> Icons.Default.Description
         else -> Icons.Default.InsertDriveFile
     }
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         onClick = onOpen,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
     ) {
-        Box(
-            modifier = Modifier.fillMaxWidth().height(190.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            if (bitmap != null) {
-                Image(
-                    bitmap = bitmap.asImageBitmap(),
-                    contentDescription = name,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop
-                )
-            } else {
-                Icon(icon, contentDescription = null, modifier = Modifier.size(58.dp),
-                    tint = MaterialTheme.colorScheme.primary)
-            }
-            if (selectionMode) {
-                Checkbox(checked = selected, onCheckedChange = { onToggleSelection() }, modifier = Modifier.align(Alignment.TopEnd))
-            } else {
-                IconButton(onClick = onDelete, modifier = Modifier.align(Alignment.TopEnd)) {
-                    Icon(Icons.Default.Delete, contentDescription = "حذف", tint = MaterialTheme.colorScheme.error)
-                }
-            }
-        }
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
-        ) {
-            Text(name, maxLines = 2, style = MaterialTheme.typography.bodyMedium)
-            Text(
-                "${extension.ifBlank { "ملف" }.uppercase()} • ${android.text.format.Formatter.formatShortFileSize(context, file.length())}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+        if (gridView) {
+            Box(
+                modifier = Modifier.fillMaxWidth().height(154.dp),
+                contentAlignment = Alignment.Center
             ) {
-                TextButton(
-                    onClick = onExport,
-                    enabled = true,
-                    contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp)
-                ) {
-                    Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(17.dp))
-                    Spacer(Modifier.width(5.dp))
-                    Text("نسخ إلى الهاتف")
+                bitmap?.let { thumbnail ->
+                    Image(
+                        bitmap = thumbnail.asImageBitmap(),
+                        contentDescription = name,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop
+                    )
+                } ?: Icon(
+                    icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(54.dp),
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                if (selectionMode) {
+                    Checkbox(
+                        checked = selected,
+                        onCheckedChange = { onToggleSelection() },
+                        modifier = Modifier.align(Alignment.TopEnd)
+                    )
+                } else {
+                    IconButton(onClick = onDelete, modifier = Modifier.align(Alignment.TopEnd)) {
+                        Icon(Icons.Default.Delete, contentDescription = "نقل إلى سلة المحذوفات",
+                            tint = MaterialTheme.colorScheme.error)
+                    }
                 }
-                IconButton(onClick = { showDetails = true }) {
-                    Icon(Icons.Default.Info, contentDescription = "تفاصيل الملف")
+                if (isFavorite) {
+                    Icon(
+                        Icons.Default.Star,
+                        contentDescription = "في المفضلة",
+                        tint = androidx.compose.ui.graphics.Color(0xFFFFC247),
+                        modifier = Modifier.align(Alignment.TopStart).padding(9.dp)
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(name, maxLines = 2, style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    "${extension.ifBlank { "ملف" }.uppercase()} • ${android.text.format.Formatter.formatShortFileSize(context, file.length())}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    TextButton(onClick = onExport, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp)) {
+                        Icon(Icons.Default.FileDownload, null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("تصدير")
+                    }
+                    IconButton(onClick = onCopy) {
+                        Icon(Icons.Default.ContentCopy, "نسخ داخل الخزنة")
+                    }
+                    IconButton(onClick = onToggleFavorite) {
+                        Icon(if (isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
+                            if (isFavorite) "إزالة من المفضلة" else "إضافة إلى المفضلة",
+                            tint = if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    IconButton(onClick = { editedName = name; showRename = true }) {
+                        Icon(Icons.Default.Edit, "إعادة تسمية")
+                    }
+                    IconButton(onClick = { showDetails = true }) {
+                        Icon(Icons.Default.Info, "تفاصيل الملف")
+                    }
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(modifier = Modifier.size(78.dp), contentAlignment = Alignment.Center) {
+                    bitmap?.let { thumbnail ->
+                        Image(
+                            bitmap = thumbnail.asImageBitmap(),
+                            contentDescription = name,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop
+                        )
+                    } ?: Icon(icon, null, modifier = Modifier.size(38.dp),
+                        tint = MaterialTheme.colorScheme.primary)
+                    if (selectionMode) {
+                        Checkbox(checked = selected, onCheckedChange = { onToggleSelection() })
+                    } else {
+                        IconButton(onClick = onDelete, modifier = Modifier.align(Alignment.TopEnd).size(30.dp)) {
+                            Icon(Icons.Default.Delete, "نقل إلى سلة المحذوفات",
+                                tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(17.dp))
+                        }
+                    }
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(name, modifier = Modifier.weight(1f), maxLines = 2,
+                            style = MaterialTheme.typography.bodyMedium)
+                        if (isFavorite) Icon(Icons.Default.Star, "في المفضلة",
+                            tint = androidx.compose.ui.graphics.Color(0xFFFFC247), modifier = Modifier.size(17.dp))
+                    }
+                    Text(
+                        "${extension.ifBlank { "ملف" }.uppercase()} • ${android.text.format.Formatter.formatShortFileSize(context, file.length())}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        IconButton(onClick = onExport) {
+                            Icon(Icons.Default.FileDownload, "تصدير")
+                        }
+                        IconButton(onClick = onCopy) {
+                            Icon(Icons.Default.ContentCopy, "نسخ داخل الخزنة")
+                        }
+                        IconButton(onClick = onToggleFavorite) {
+                            Icon(if (isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
+                                if (isFavorite) "إزالة من المفضلة" else "إضافة إلى المفضلة",
+                                tint = if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        IconButton(onClick = { editedName = name; showRename = true }) {
+                            Icon(Icons.Default.Edit, "إعادة تسمية")
+                        }
+                        IconButton(onClick = { showDetails = true }) {
+                            Icon(Icons.Default.Info, "تفاصيل الملف")
+                        }
+                    }
                 }
             }
         }
+    }
+
+    if (showRename) {
+        AlertDialog(
+            onDismissRequest = { showRename = false },
+            title = { Text("إعادة تسمية الملف") },
+            text = {
+                OutlinedTextField(
+                    value = editedName,
+                    onValueChange = { editedName = it },
+                    singleLine = true,
+                    label = { Text("الاسم الجديد") }
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val requestedName = editedName.trim()
+                        if (requestedName.isNotBlank()) {
+                            onRename(requestedName)
+                            showRename = false
+                        }
+                    },
+                    enabled = editedName.isNotBlank() && editedName.trim() != name
+                ) { Text("حفظ") }
+            },
+            dismissButton = { TextButton(onClick = { showRename = false }) { Text("إلغاء") } }
+        )
     }
     if (showDetails) {
         AlertDialog(
@@ -722,13 +1254,10 @@ private fun VaultFileTile(file: File, name: String, onOpen: () -> Unit, onExport
                     Text("الموقع: داخل خزنة Sirr المحلية")
                 }
             },
-            confirmButton = {
-                TextButton(onClick = { showDetails = false }) { Text("إغلاق") }
-            }
+            confirmButton = { TextButton(onClick = { showDetails = false }) { Text("إغلاق") } }
         )
     }
 }
-
 
 @Composable
 private fun FullscreenPreviewDialog(
@@ -757,6 +1286,7 @@ private fun FullscreenPreviewDialog(
         }
     }
     val videoTypes = setOf("mp4", "mkv", "mov", "3gp", "webm")
+    var activeVideoView by remember(file.absolutePath) { mutableStateOf<VideoView?>(null) }
     val textTypes = setOf("txt", "csv", "json", "xml", "log", "md")
     var textContent by remember(file.absolutePath) { mutableStateOf<String?>(null) }
     var textFailed by remember(file.absolutePath) { mutableStateOf(false) }
@@ -779,6 +1309,13 @@ private fun FullscreenPreviewDialog(
         onDispose {
             pdfBitmap?.recycle()
             pdfBitmap = null
+        }
+    }
+
+    DisposableEffect(file.absolutePath) {
+        onDispose {
+            activeVideoView?.stopPlayback()
+            activeVideoView = null
         }
     }
 
@@ -838,12 +1375,21 @@ private fun FullscreenPreviewDialog(
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     when {
                         extension in imageTypes -> {
-                            val bitmap = remember(file.absolutePath, file.lastModified()) {
-                                BitmapFactory.decodeFile(file.absolutePath)
+                            val bitmap by produceState<android.graphics.Bitmap?>(
+                                initialValue = null,
+                                key1 = file.absolutePath,
+                                key2 = file.lastModified()
+                            ) {
+                                value = withContext(Dispatchers.IO) {
+                                    runCatching { decodePreviewBitmap(file) }.getOrNull()
+                                }
                             }
-                            if (bitmap != null) {
+                            DisposableEffect(bitmap) {
+                                onDispose { bitmap?.recycle() }
+                            }
+                            bitmap?.let { preview ->
                                 Image(
-                                    bitmap = bitmap.asImageBitmap(),
+                                    bitmap = preview.asImageBitmap(),
                                     contentDescription = name,
                                     modifier = Modifier.fillMaxSize()
                                         .transformable(imageTransform)
@@ -881,14 +1427,18 @@ private fun FullscreenPreviewDialog(
                                         enabled = imageIndex >= 0 && imageIndex < imageFiles.lastIndex
                                     ) { Text("التالية", color = androidx.compose.ui.graphics.Color.White) }
                                 }
-                            } else Text("تعذر عرض الصورة", color = androidx.compose.ui.graphics.Color.White)
+                            } ?: Text("تعذر عرض الصورة", color = androidx.compose.ui.graphics.Color.White)
                         }
                         extension in videoTypes -> AndroidView(
                             modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
-                            factory = { ctx -> VideoView(ctx).apply {
-                                setVideoPath(file.absolutePath)
-                                setOnPreparedListener { it.isLooping = false; start() }
-                            } }
+                            factory = { ctx ->
+                                VideoView(ctx).apply {
+                                    activeVideoView = this
+                                    setVideoPath(file.absolutePath)
+                                    setOnPreparedListener { it.isLooping = false; start() }
+                                }
+                            },
+                            update = { view -> activeVideoView = view }
                         )
                         extension in textTypes -> when {
                             textFailed -> Text("تعذرت قراءة الملف النصي", color = androidx.compose.ui.graphics.Color.White)
@@ -1361,3 +1911,24 @@ private fun ExternalPdfPreviewDialog(document: DocumentFile, onDismiss: () -> Un
     }
 }
 
+/**
+ * Decode a bounded preview bitmap instead of loading a full-resolution photo into memory.
+ * This avoids large-image OutOfMemory crashes while keeping the original vault file untouched.
+ */
+private fun decodePreviewBitmap(file: File): android.graphics.Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.absolutePath, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+    var sampleSize = 1
+    while (bounds.outWidth / sampleSize > 2560 || bounds.outHeight / sampleSize > 2560) {
+        sampleSize *= 2
+    }
+    return BitmapFactory.decodeFile(
+        file.absolutePath,
+        BitmapFactory.Options().apply {
+            inSampleSize = sampleSize.coerceAtLeast(1)
+            inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+        }
+    )
+}
