@@ -13,6 +13,9 @@ interface VaultFileRepository {
     fun renameFolder(folder: File, newName: String): File
     fun deleteEmptyFolder(folder: File): Boolean
     fun move(entry: LocalVaultFileManager.Entry, targetFolder: File): LocalVaultFileManager.Entry
+    fun moveFile(file: File, targetFolder: File): File
+    fun copyFile(file: File): File
+    fun renameFile(file: File, newName: String): File
     fun copy(entry: LocalVaultFileManager.Entry): LocalVaultFileManager.Entry
     fun rename(entry: LocalVaultFileManager.Entry, newName: String): LocalVaultFileManager.Entry
     fun moveToTrash(entry: LocalVaultFileManager.Entry): Boolean
@@ -68,6 +71,14 @@ class LocalVaultFileManager(
 
     override fun move(entry: Entry, targetFolder: File): Entry =
         store.moveStoredFile(entry.file, targetFolder).toEntry()
+
+    override fun moveFile(file: File, targetFolder: File): File =
+        store.moveStoredFile(file, targetFolder)
+
+    override fun copyFile(file: File): File = store.copyStoredFile(file)
+
+    override fun renameFile(file: File, newName: String): File =
+        store.renameStoredFile(file, newName)
 
     override fun copy(entry: Entry): Entry =
         store.copyStoredFile(entry.file).toEntry()
