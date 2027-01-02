@@ -19,6 +19,7 @@ interface VaultFileRepository {
     fun copy(entry: LocalVaultFileManager.Entry): LocalVaultFileManager.Entry
     fun rename(entry: LocalVaultFileManager.Entry, newName: String): LocalVaultFileManager.Entry
     fun moveToTrash(entry: LocalVaultFileManager.Entry): Boolean
+    fun moveFileToTrash(file: File): Boolean
     fun listTrash(): List<File>
     fun restoreFromTrash(file: File): Boolean
     fun deletePermanently(file: File): Boolean
@@ -87,6 +88,8 @@ class LocalVaultFileManager(
         store.renameStoredFile(entry.file, newName).toEntry()
 
     override fun moveToTrash(entry: Entry): Boolean = store.moveToTrash(entry.file)
+
+    override fun moveFileToTrash(file: File): Boolean = store.moveToTrash(file)
 
     override fun listTrash(): List<File> = store.listTrashFiles()
 
