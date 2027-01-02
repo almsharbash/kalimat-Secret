@@ -1,6 +1,7 @@
 package com.sirr.vault
 
 import java.io.File
+import java.io.InputStream
 
 /**
  * Domain-facing contract for all user-visible vault file operations.
@@ -9,6 +10,11 @@ import java.io.File
 interface VaultFileRepository {
     fun list(folder: File, query: String = "", sortOrder: LocalVaultFileManager.SortOrder = LocalVaultFileManager.SortOrder.NEWEST): List<LocalVaultFileManager.Entry>
     fun listFolders(folder: File): List<File>
+    fun listAllFiles(): List<File>
+    fun displayName(file: File): String
+    fun importFile(displayName: String, input: InputStream, password: CharArray, folder: File): String
+    fun createBackup(target: File, files: List<File>? = null)
+    fun restoreBackup(input: InputStream): Int
     fun createFolder(parent: File, name: String): File
     fun renameFolder(folder: File, newName: String): File
     fun deleteEmptyFolder(folder: File): Boolean
@@ -60,6 +66,19 @@ class LocalVaultFileManager(
     }
 
     override fun listFolders(folder: File): List<File> = store.listFolders(folder)
+
+    override fun listAllFiles(): List<File> = store.listAllFiles()
+
+    override fun displayName(file: File): String = store.displayName(file)
+
+    override fun importFile(displayName: String, input: InputStream, password: CharArray, folder: File): String =
+        store.importFile(displayName, input, password, folder)
+
+    override fun createBackup(target: File, files: List<File>?) {
+        if (files == null) store.createBackup(target) else store.createBackup(target, files)
+    }
+
+    override fun restoreBackup(input: InputStream): Int = store.restoreBackup(input)
 
     override fun createFolder(parent: File, name: String): File =
         store.createFolder(parent, name)
