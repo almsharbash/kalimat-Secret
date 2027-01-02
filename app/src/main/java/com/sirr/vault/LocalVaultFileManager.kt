@@ -7,7 +7,7 @@ import java.io.File
  * UI code depends on this contract rather than reaching into VaultStore.
  */
 interface VaultFileRepository {
-    fun list(folder: File, query: String, sortOrder: LocalVaultFileManager.SortOrder): List<LocalVaultFileManager.Entry>
+    fun list(folder: File, query: String = "", sortOrder: LocalVaultFileManager.SortOrder = LocalVaultFileManager.SortOrder.NEWEST): List<LocalVaultFileManager.Entry>
     fun listFolders(folder: File): List<File>
     fun createFolder(parent: File, name: String): File
     fun renameFolder(folder: File, newName: String): File
@@ -43,9 +43,9 @@ class LocalVaultFileManager(
     )
 
     override fun list(
-        folder: File = store.rootFolder(),
-        query: String = "",
-        sortOrder: SortOrder = SortOrder.NEWEST
+        folder: File,
+        query: String,
+        sortOrder: SortOrder
     ): List<Entry> {
         val normalizedQuery = query.trim()
         val entries = store.listFiles(folder)
