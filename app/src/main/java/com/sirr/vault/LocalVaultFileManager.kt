@@ -3,14 +3,31 @@ package com.sirr.vault
 import java.io.File
 
 /**
- * Local-only file-management facade for the vault.
- *
- * Keeps file operations out of the Compose screen and delegates all path validation
- * and byte-level changes to VaultStore. No network, cloud, or content encryption.
+ * Domain-facing contract for all user-visible vault file operations.
+ * UI code depends on this contract rather than reaching into VaultStore.
+ */
+interface VaultFileRepository {
+    fun list(folder: File, query: String, sortOrder: LocalVaultFileManager.SortOrder): List<LocalVaultFileManager.Entry>
+    fun listFolders(folder: File): List<File>
+    fun createFolder(parent: File, name: String): File
+    fun renameFolder(folder: File, newName: String): File
+    fun deleteEmptyFolder(folder: File): Boolean
+    fun move(entry: LocalVaultFileManager.Entry, targetFolder: File): LocalVaultFileManager.Entry
+    fun copy(entry: LocalVaultFileManager.Entry): LocalVaultFileManager.Entry
+    fun rename(entry: LocalVaultFileManager.Entry, newName: String): LocalVaultFileManager.Entry
+    fun moveToTrash(entry: LocalVaultFileManager.Entry): Boolean
+    fun listTrash(): List<File>
+    fun restoreFromTrash(file: File): Boolean
+    fun deletePermanently(file: File): Boolean
+}
+
+/**
+ * Local-only implementation. VaultStore remains the single authority for
+ * canonical-path validation and byte-level persistence.
  */
 class LocalVaultFileManager(
     private val store: VaultStore
-) {
+) : VaultFileRepository {
     enum class SortOrder { NEWEST, NAME, SIZE }
 
     data class Entry(
@@ -21,23 +38,14 @@ class LocalVaultFileManager(
         val extension: String
     )
 
-    fun list(
+    override fun list(
         folder: File = store.rootFolder(),
         query: String = "",
         sortOrder: SortOrder = SortOrder.NEWEST
     ): List<Entry> {
         val normalizedQuery = query.trim()
         val entries = store.listFiles(folder)
-            .map { file ->
-                val name = store.displayName(file)
-                Entry(
-                    file = file,
-                    displayName = name,
-                    sizeBytes = file.length(),
-                    modifiedAt = file.lastModified(),
-                    extension = name.substringAfterLast('.', "").lowercase()
-                )
-            }
+            .map(File::toEntry)
             .filter { normalizedQuery.isBlank() || it.displayName.contains(normalizedQuery, ignoreCase = true) }
 
         return when (sortOrder) {
@@ -47,17 +55,33 @@ class LocalVaultFileManager(
         }
     }
 
-    fun copy(entry: Entry): Entry {
-        val copied = store.copyStoredFile(entry.file)
-        return copied.toEntry()
-    }
+    override fun listFolders(folder: File): List<File> = store.listFolders(folder)
 
-    fun rename(entry: Entry, newName: String): Entry {
-        val renamed = store.renameStoredFile(entry.file, newName)
-        return renamed.toEntry()
-    }
+    override fun createFolder(parent: File, name: String): File =
+        store.createFolder(parent, name)
 
-    fun delete(entry: Entry): Boolean = store.remove(entry.file)
+    override fun renameFolder(folder: File, newName: String): File =
+        store.renameFolder(folder, newName)
+
+    override fun deleteEmptyFolder(folder: File): Boolean =
+        store.removeEmptyFolder(folder)
+
+    override fun move(entry: Entry, targetFolder: File): Entry =
+        store.moveStoredFile(entry.file, targetFolder).toEntry()
+
+    override fun copy(entry: Entry): Entry =
+        store.copyStoredFile(entry.file).toEntry()
+
+    override fun rename(entry: Entry, newName: String): Entry =
+        store.renameStoredFile(entry.file, newName).toEntry()
+
+    override fun moveToTrash(entry: Entry): Boolean = store.moveToTrash(entry.file)
+
+    override fun listTrash(): List<File> = store.listTrashFiles()
+
+    override fun restoreFromTrash(file: File): Boolean = store.restoreFromTrash(file)
+
+    override fun deletePermanently(file: File): Boolean = store.deletePermanently(file)
 
     private fun File.toEntry(): Entry {
         val name = store.displayName(this)
